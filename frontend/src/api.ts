@@ -1,0 +1,170 @@
+import type {
+  AskResponse,
+  DigestData,
+  ImportResult,
+  NoteDetail,
+  NoteSummary,
+  OutstandingData,
+  PrepBriefData,
+  SettingsData,
+  TaskItem,
+} from "./types";
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, init);
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`;
+    try {
+      const body = await res.json();
+      if (body?.detail) msg = String(body.detail);
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  ask(query: string): Promise<AskResponse> {
+    return req("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query }),
+    });
+  },
+
+  dump(content: string, status: "inbox" | "organized" = "inbox"): Promise<NoteDetail> {
+    return req("/api/dump", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content, status, source: "manual" }),
+    });
+  },
+
+  getOutstanding(): Promise<OutstandingData> {
+    return req("/api/outstanding");
+  },
+
+  listNotes(params?: { category?: string; status?: string; q?: string }): Promise<{ notes: NoteSummary[] }> {
+    const qs = new URLSearchParams();
+    if (params?.category && params.category !== "All") qs.set("category", params.category);
+    if (params?.status) qs.set("status", params.status);
+    if (params?.q) qs.set("q", params.q);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return req(`/api/notes${suffix}`);
+  },
+
+  getNote(id: string): Promise<NoteDetail> {
+    return req(`/api/notes/${encodeURIComponent(id)}`);
+  },
+
+  saveRawMarkdown(id: string, raw_markdown: string): Promise<NoteDetail> {
+    return req(`/api/notes/${encodeURIComponent(id)}/raw`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ raw_markdown }),
+    });
+  },
+
+  organizeNote(id: string): Promise<NoteDetail> {
+    return req(`/api/notes/${encodeURIComponent(id)}/organize`, { method: "POST" });
+  },
+
+  mergeNotes(source_note_id: string, target_note_id: string): Promise<NoteDetail> {
+    return req("/api/notes/merge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source_note_id, target_note_id }),
+    });
+  },
+
+  deleteNote(id: string): Promise<{ deleted: boolean }> {
+    return req(`/api/notes/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  addTask(text: string, due_date?: string): Promise<TaskItem> {
+    return req("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, due_date: due_date || null }),
+    });
+  },
+
+  toggleTask(id: string): Promise<{ id: string; completed: boolean }> {
+    return req(`/api/tasks/${encodeURIComponent(id)}/toggle`, { method: "POST" });
+  },
+
+  toggleWaiting(id: string): Promise<{ id: string; resolved: boolean }> {
+    return req(`/api/waiting/${encodeURIComponent(id)}/toggle`, { method: "POST" });
+  },
+
+  resolveQuestion(id: string, resolution: string): Promise<{ id: string; resolved: boolean }> {
+    return req(`/api/questions/${encodeURIComponent(id)}/resolve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ resolution }),
+    });
+  },
+
+  getDigest(days = 7): Promise<DigestData> {
+    return req(`/api/digest?days=${days}`);
+  },
+
+  generatePrepBrief(topic: string): Promise<PrepBriefData> {
+    return req("/api/digest/prep-brief", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ topic }),
+    });
+  },
+
+  importGranolaMarkdown(markdown: string, title?: string): Promise<ImportResult> {
+    const fd = new FormData();
+    fd.append("markdown", markdown);
+    if (title) fd.append("title", title);
+    return req("/api/import/granola/markdown", { method: "POST", body: fd });
+  },
+
+  importGranolaCsv(file: File): Promise<ImportResult> {
+    const fd = new FormData();
+    fd.append("file", file);
+    return req("/api/import/granola/csv", { method: "POST", body: fd });
+  },
+
+  importSupernote(files: FileList | File[]): Promise<ImportResult> {
+    const fd = new FormData();
+    Array.from(files).forEach((f) => fd.append("files", f));
+    return req("/api/import/supernote", { method: "POST", body: fd });
+  },
+
+  importGemini(files: FileList | File[]): Promise<ImportResult> {
+    const fd = new FormData();
+    Array.from(files).forEach((f) => fd.append("files", f));
+    return req("/api/import/gemini", { method: "POST", body: fd });
+  },
+
+  syncGemini(): Promise<ImportResult> {
+    return req("/api/sync/gemini", { method: "POST" });
+  },
+
+  syncSupernote(): Promise<ImportResult> {
+    return req("/api/sync/supernote", { method: "POST" });
+  },
+
+  reindexVault(): Promise<{ indexed_notes: number }> {
+    return req("/api/vault/reindex", { method: "POST" });
+  },
+
+  getSettings(): Promise<SettingsData> {
+    return req("/api/settings");
+  },
+
+  saveSettings(updates: Partial<SettingsData>): Promise<SettingsData> {
+    return req("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
+    });
+  },
+};

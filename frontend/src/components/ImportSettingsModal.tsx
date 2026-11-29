@@ -1,0 +1,369 @@
+import { useEffect, useState } from "react";
+import { FolderSync, RefreshCw, Upload, X } from "lucide-react";
+import { api } from "../api";
+import type { ImportResult, SettingsData } from "../types";
+
+type ModalTab = "granola" | "supernote" | "gemini" | "settings";
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  onImported: () => void;
+}
+
+export function ImportSettingsModal({ open, onClose, onImported }: Props) {
+  const [tab, setTab] = useState<ModalTab>("granola");
+  const [granolaMd, setGranolaMd] = useState("");
+  const [granolaTitle, setGranolaTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [settings, setSettings] = useState<SettingsData | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setMessage(null);
+    api.getSettings().then(setSettings).catch(() => {});
+  }, [open]);
+
+  if (!open) return null;
+
+  function summarizeImport(res: ImportResult) {
+    const parts = [`Imported ${res.imported}`];
+    if (res.skipped_duplicates > 0) {
+      parts.push(`skipped ${res.skipped_duplicates} duplicate${res.skipped_duplicates > 1 ? "s" : ""}`);
+    }
+    if (res.errors.length > 0) {
+      parts.push(`errors: ${res.errors.join("; ")}`);
+    }
+    setMessage(parts.join(" · "));
+    if (res.imported > 0) onImported();
+  }
+
+  async function handleGranolaPaste() {
+    if (!granolaMd.trim()) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await api.importGranolaMarkdown(granolaMd, granolaTitle || undefined);
+      summarizeImport(res);
+      if (res.imported > 0) {
+        setGranolaMd("");
+        setGranolaTitle("");
+      }
+    } catch (e) {
+      setMessage(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGranolaCsv(file: File | null) {
+    if (!file) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await api.importGranolaCsv(file);
+      summarizeImport(res);
+    } catch (e) {
+      setMessage(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSupernoteUpload(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await api.importSupernote(files);
+      summarizeImport(res);
+    } catch (e) {
+      setMessage(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGeminiUpload(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await api.importGemini(files);
+      summarizeImport(res);
+    } catch (e) {
+      setMessage(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSync(kind: "gemini" | "supernote") {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = kind === "gemini" ? await api.syncGemini() : await api.syncSupernote();
+      summarizeImport(res);
+    } catch (e) {
+      setMessage(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveSettings() {
+    if (!settings) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const saved = await api.saveSettings({
+        ai_provider: settings.ai_provider,
+        gemini_api_key: settings.gemini_api_key,
+        gemini_model: settings.gemini_model,
+        ollama_url: settings.ollama_url,
+        ollama_model: settings.ollama_model,
+        gemini_drive_folder: settings.gemini_drive_folder,
+        supernote_drive_folder: settings.supernote_drive_folder,
+      });
+      setSettings(saved);
+      setMessage("Settings saved.");
+    } catch (e) {
+      setMessage(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReindex() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await api.reindexVault();
+      setMessage(`Vault re-indexed (${res.indexed_notes} notes).`);
+      onImported();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-panel" style={{ maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div style={{ fontWeight: 600, fontSize: 15.5 }}>Imports & Settings</div>
+          <button className="btn btn-sm btn-ghost" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="modal-tabs">
+          <button className={`tab-btn ${tab === "granola" ? "active" : ""}`} onClick={() => setTab("granola")}>
+            Granola
+          </button>
+          <button className={`tab-btn ${tab === "supernote" ? "active" : ""}`} onClick={() => setTab("supernote")}>
+            Supernote
+          </button>
+          <button className={`tab-btn ${tab === "gemini" ? "active" : ""}`} onClick={() => setTab("gemini")}>
+            Gemini Summaries
+          </button>
+          <button className={`tab-btn ${tab === "settings" ? "active" : ""}`} onClick={() => setTab("settings")}>
+            AI & Vault Settings
+          </button>
+        </div>
+
+        <div className="modal-body">
+          {tab === "granola" && (
+            <div>
+              <div className="form-field">
+                <label>Paste Granola Markdown (Free Plan)</label>
+                <input
+                  placeholder="Optional meeting title"
+                  value={granolaTitle}
+                  onChange={(e) => setGranolaTitle(e.target.value)}
+                  style={{ marginBottom: 8 }}
+                />
+                <textarea
+                  rows={5}
+                  placeholder="Paste Granola meeting notes in Markdown..."
+                  value={granolaMd}
+                  onChange={(e) => setGranolaMd(e.target.value)}
+                />
+              </div>
+              <button className="btn btn-sm btn-primary" disabled={busy || !granolaMd.trim()} onClick={handleGranolaPaste}>
+                Import Granola Markdown
+              </button>
+
+              <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "20px 0" }} />
+
+              <div className="form-field">
+                <label>Deduplicated Granola CSV Import</label>
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  disabled={busy}
+                  onChange={(e) => handleGranolaCsv(e.target.files?.[0] || null)}
+                />
+                <div className="row-meta" style={{ marginTop: 6 }}>
+                  Re-importing the same CSV automatically skips previously imported meetings.
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "supernote" && (
+            <div>
+              <div className="form-field">
+                <label>Upload Supernote Files (.note, .pdf, .png, .txt)</label>
+                <input
+                  type="file"
+                  multiple
+                  accept=".note,.pdf,.png,.jpg,.jpeg,.txt"
+                  disabled={busy}
+                  onChange={(e) => handleSupernoteUpload(e.target.files)}
+                />
+              </div>
+
+              <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "20px 0" }} />
+
+              <div className="form-field">
+                <label>macOS Google Drive Supernote Folder Sync</label>
+                <div className="row-meta" style={{ marginBottom: 10 }}>
+                  {settings?.supernote_drive_folder || settings?.detected_supernote_folder || "Not auto-detected — set folder path in Settings."}
+                </div>
+                <button className="btn btn-sm" disabled={busy} onClick={() => handleSync("supernote")}>
+                  <FolderSync size={14} />
+                  Sync Supernote Folder Now
+                </button>
+              </div>
+            </div>
+          )}
+
+          {tab === "gemini" && (
+            <div>
+              <div className="form-field">
+                <label>Upload Gemini Meeting Summaries (.docx, .md)</label>
+                <input
+                  type="file"
+                  multiple
+                  accept=".docx,.md,.txt"
+                  disabled={busy}
+                  onChange={(e) => handleGeminiUpload(e.target.files)}
+                />
+              </div>
+
+              <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "20px 0" }} />
+
+              <div className="form-field">
+                <label>macOS Google Drive Meet Recordings Sync</label>
+                <div className="row-meta" style={{ marginBottom: 10 }}>
+                  {settings?.gemini_drive_folder || settings?.detected_gemini_folder || "Not auto-detected — configure Google Drive path in Settings."}
+                </div>
+                <button className="btn btn-sm" disabled={busy} onClick={() => handleSync("gemini")}>
+                  <Upload size={14} />
+                  Sync Meet Recordings Now
+                </button>
+              </div>
+            </div>
+          )}
+
+          {tab === "settings" && settings && (
+            <div>
+              <div className="form-field">
+                <label>Vault Path (Obsidian-compatible Markdown)</label>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input value={settings.vault_path} readOnly style={{ background: "var(--bg-subtle)" }} />
+                  <button className="btn btn-sm" disabled={busy} onClick={handleReindex}>
+                    <RefreshCw size={13} />
+                    Re-index
+                  </button>
+                </div>
+              </div>
+
+              <div className="form-field">
+                <label>AI Engine (Works Offline by Default)</label>
+                <select
+                  value={settings.ai_provider}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      ai_provider: e.target.value as SettingsData["ai_provider"],
+                    })
+                  }
+                >
+                  <option value="offline">Offline (Local FTS5 + Heuristic Extraction)</option>
+                  <option value="gemini">Gemini API (Optional)</option>
+                  <option value="ollama">Local Ollama (Optional)</option>
+                </select>
+              </div>
+
+              {settings.ai_provider === "gemini" && (
+                <>
+                  <div className="form-field">
+                    <label>Gemini API Key</label>
+                    <input
+                      type="password"
+                      placeholder="AIza..."
+                      value={settings.gemini_api_key}
+                      onChange={(e) => setSettings({ ...settings, gemini_api_key: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label>Gemini Model</label>
+                    <input
+                      value={settings.gemini_model}
+                      onChange={(e) => setSettings({ ...settings, gemini_model: e.target.value })}
+                    />
+                  </div>
+                </>
+              )}
+
+              {settings.ai_provider === "ollama" && (
+                <>
+                  <div className="form-field">
+                    <label>Ollama Base URL</label>
+                    <input
+                      value={settings.ollama_url}
+                      onChange={(e) => setSettings({ ...settings, ollama_url: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label>Ollama Model</label>
+                    <input
+                      value={settings.ollama_model}
+                      onChange={(e) => setSettings({ ...settings, ollama_model: e.target.value })}
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="form-field">
+                <label>Google Drive Meet Recordings Folder</label>
+                <input
+                  placeholder="~/Library/CloudStorage/GoogleDrive-.../My Drive/Meet Recordings"
+                  value={settings.gemini_drive_folder}
+                  onChange={(e) => setSettings({ ...settings, gemini_drive_folder: e.target.value })}
+                />
+              </div>
+
+              <div className="form-field">
+                <label>Google Drive Supernote Folder</label>
+                <input
+                  placeholder="~/Library/CloudStorage/GoogleDrive-.../My Drive/Supernote"
+                  value={settings.supernote_drive_folder}
+                  onChange={(e) => setSettings({ ...settings, supernote_drive_folder: e.target.value })}
+                />
+              </div>
+
+              <button className="btn btn-sm btn-primary" disabled={busy} onClick={handleSaveSettings}>
+                Save Settings
+              </button>
+            </div>
+          )}
+
+          {message && <div className="notice-box">{message}</div>}
+        </div>
+      </div>
+    </div>
+  );
+}

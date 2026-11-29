@@ -1,0 +1,473 @@
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import re
+import xml.etree.ElementTree as ET
+import zipfile
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from .ai_engine import organize_note_content
+from .database import ClarityDB
+from .markdown_store import MarkdownVaultStore, content_hash, make_item_id, today_iso
+
+
+def _normalize_date(raw: str | None) -> str:
+    if not raw:
+        return today_iso()
+    s = raw.strip()
+    m = re.search(r"(\d{4}-\d{2}-\d{2})", s)
+    if m:
+        return m.group(1)
+    for fmt in ("%m/%d/%Y", "%d/%m/%Y", "%B %d, %Y", "%b %d, %Y", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(s[:20], fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return today_iso()
+
+
+def extract_docx_text(data: bytes) -> str:
+    """Extract clean markdown-like text from a .docx binary using Python stdlib only."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            xml_bytes = zf.read("word/document.xml")
+    except Exception:
+        return ""
+
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    root = ET.fromstring(xml_bytes)
+    paragraphs: list[str] = []
+    for p in root.findall(".//w:p", ns):
+        texts = [t.text for t in p.findall(".//w:t", ns) if t.text]
+        line = "".join(texts).strip()
+        if not line:
+            continue
+        pstyle = p.find("./w:pPr/w:pStyle", ns)
+        style_val = pstyle.attrib.get(f"{{{ns['w']}}}val", "") if pstyle is not None else ""
+        if style_val.lower().startswith("heading1"):
+            paragraphs.append(f"# {line}")
+        elif style_val.lower().startswith("heading2"):
+            paragraphs.append(f"## {line}")
+        elif style_val.lower().startswith("heading"):
+            paragraphs.append(f"### {line}")
+        else:
+            paragraphs.append(line)
+    return "\n\n".join(paragraphs)
+
+
+def extract_pdf_text(data: bytes) -> str:
+    try:
+        from pypdf import PdfReader
+
+        reader = PdfReader(io.BytesIO(data))
+        pages = []
+        for idx, page in enumerate(reader.pages, start=1):
+            txt = (page.extract_text() or "").strip()
+            if txt:
+                pages.append(f"### Page {idx}\n{txt}")
+        return "\n\n".join(pages)
+    except Exception:
+        return ""
+
+
+def parse_supernote_binary(data: bytes, filename: str) -> str:
+    """Parse Supernote .note binary header and any embedded recognition text."""
+    header_info: list[str] = []
+    head = data[:256]
+    ver_match = re.search(rb"SN_FILE_VER_(\d+)", head)
+    if ver_match:
+        header_info.append(f"Supernote format version: `{ver_match.group(1).decode('ascii', errors='ignore')}`")
+
+    # Count page markers commonly present in Supernote .note binaries
+    page_markers = len(re.findall(rb"<PAGE\d+:", data))
+    if page_markers:
+        header_info.append(f"Detected pages: **{page_markers}**")
+
+    # Attempt to extract embedded UTF-8 recognition / keyword text blocks if present
+    decoded_chunks: list[str] = []
+    for m in re.finditer(rb'"label"\s*:\s*"([^"]{3,300})"', data):
+        chunk = m.group(1).decode("utf-8", errors="ignore").strip()
+        if chunk and chunk not in decoded_chunks:
+            decoded_chunks.append(chunk)
+
+    lines = [
+        f"Imported Supernote notebook: `{filename}` ({len(data):,} bytes).",
+        *header_info,
+    ]
+    if decoded_chunks:
+        lines.append("\n### Extracted Text / Recognition")
+        lines.extend(f"- {c}" for c in decoded_chunks[:40])
+    else:
+        lines.append(
+            "\n*Original `.note` file archived in `Attachments/`. Export as PDF/PNG/TXT from Supernote for full text extraction.*"
+        )
+    return "\n".join(lines)
+
+
+async def _create_note_from_source(
+    *,
+    db: ClarityDB,
+    store: MarkdownVaultStore,
+    settings: dict[str, Any],
+    source: str,
+    raw_content: str,
+    title_hint: str | None = None,
+    date_str: str | None = None,
+    category_hint: str | None = None,
+    status: str = "inbox",
+    dedup_hash: str | None = None,
+    attachments: list[str] | None = None,
+    extra_attendees: list[str] | None = None,
+) -> dict[str, Any]:
+    organized = await organize_note_content(
+        raw_content,
+        settings=settings,
+        source=source,
+        title_hint=title_hint,
+        category_hint=category_hint,
+    )
+    note_date = _normalize_date(date_str)
+    note_id, note_path = store.unique_note_path(note_date, organized["title"])
+
+    tasks = [
+        {
+            "id": make_item_id(note_id, "task", t["text"]),
+            "note_id": note_id,
+            "text": t["text"],
+            "completed": bool(t.get("completed", False)),
+            "due_date": t.get("due_date"),
+        }
+        for t in organized["tasks"]
+    ]
+    waiting = [
+        {
+            "id": make_item_id(note_id, "wait", f"{w['owner']}:{w['text']}"),
+            "note_id": note_id,
+            "owner": w["owner"],
+            "text": w["text"],
+            "resolved": False,
+        }
+        for w in organized["waiting_on"]
+    ]
+    questions = [
+        {
+            "id": make_item_id(note_id, "q", q["question"]),
+            "note_id": note_id,
+            "question": q["question"],
+            "resolved": False,
+            "resolution": "",
+        }
+        for q in organized["open_questions"]
+    ]
+
+    note: dict[str, Any] = {
+        "id": note_id,
+        "title": organized["title"],
+        "date": note_date,
+        "category": organized["category"],
+        "status": status,
+        "sources": [source],
+        "tags": organized["tags"],
+        "attendees": sorted(set((organized["attendees"] or []) + (extra_attendees or []))),
+        "attachments": attachments or [],
+        "source_hashes": [dedup_hash] if dedup_hash else [],
+        "clarity_summary": organized["clarity_summary"],
+        "gemini_content": raw_content if source == "gemini" else "",
+        "granola_content": raw_content if source == "granola" else "",
+        "supernote_content": raw_content if source == "supernote" else "",
+        "notes": raw_content if source == "manual" else "",
+        "tasks": tasks,
+        "waiting_on": waiting,
+        "open_questions": questions,
+    }
+    saved = store.save_note(note, note_path)
+    db.upsert_note(saved)
+    if dedup_hash:
+        db.record_imported_hash(dedup_hash, source, saved["id"])
+    return saved
+
+
+async def import_granola_markdown(
+    *,
+    db: ClarityDB,
+    store: MarkdownVaultStore,
+    settings: dict[str, Any],
+    markdown_text: str,
+    title: str | None = None,
+    date_str: str | None = None,
+) -> dict[str, Any]:
+    h = f"granola_md:{content_hash(markdown_text)}"
+    if db.has_imported_hash(h):
+        return {"source": "granola", "imported": 0, "skipped_duplicates": 1, "errors": [], "note_ids": []}
+    saved = await _create_note_from_source(
+        db=db,
+        store=store,
+        settings=settings,
+        source="granola",
+        raw_content=markdown_text.strip(),
+        title_hint=title,
+        date_str=date_str,
+        category_hint="Meeting",
+        status="inbox",
+        dedup_hash=h,
+    )
+    return {"source": "granola", "imported": 1, "skipped_duplicates": 0, "errors": [], "note_ids": [saved["id"]]}
+
+
+async def import_granola_csv(
+    *,
+    db: ClarityDB,
+    store: MarkdownVaultStore,
+    settings: dict[str, Any],
+    csv_bytes: bytes,
+) -> dict[str, Any]:
+    text = csv_bytes.decode("utf-8-sig", errors="replace")
+    reader = csv.DictReader(io.StringIO(text))
+    imported = 0
+    skipped = 0
+    errors: list[str] = []
+    note_ids: list[str] = []
+
+    for idx, row in enumerate(reader, start=1):
+        try:
+            norm = {k.strip().lower(): (v or "").strip() for k, v in row.items() if k}
+            title = (
+                norm.get("title")
+                or norm.get("meeting_title")
+                or norm.get("name")
+                or norm.get("subject")
+                or f"Granola Meeting #{idx}"
+            )
+            date_raw = (
+                norm.get("date")
+                or norm.get("meeting_date")
+                or norm.get("created_at")
+                or norm.get("start_time")
+                or ""
+            )
+            body = (
+                norm.get("notes")
+                or norm.get("markdown")
+                or norm.get("summary")
+                or norm.get("content")
+                or norm.get("transcript")
+                or ""
+            )
+            if not body:
+                # Fallback: combine remaining columns
+                body = "\n".join(f"**{k}**: {v}" for k, v in norm.items() if v)
+            if not body.strip():
+                continue
+
+            row_id = norm.get("id") or norm.get("meeting_id") or ""
+            dedup_key = row_id if row_id else f"{_normalize_date(date_raw)}|{title.lower()}|{body[:200]}"
+            h = f"granola_csv:{content_hash(dedup_key)}"
+            if db.has_imported_hash(h):
+                skipped += 1
+                continue
+
+            attendees_raw = norm.get("attendees") or norm.get("participants") or ""
+            attendees = [a.strip() for a in re.split(r"[,;]", attendees_raw) if a.strip()]
+
+            saved = await _create_note_from_source(
+                db=db,
+                store=store,
+                settings=settings,
+                source="granola",
+                raw_content=body,
+                title_hint=title,
+                date_str=date_raw,
+                category_hint="Meeting",
+                status="inbox",
+                dedup_hash=h,
+                extra_attendees=attendees,
+            )
+            imported += 1
+            note_ids.append(saved["id"])
+        except Exception as exc:
+            errors.append(f"Row {idx}: {exc}")
+
+    return {
+        "source": "granola_csv",
+        "imported": imported,
+        "skipped_duplicates": skipped,
+        "errors": errors,
+        "note_ids": note_ids,
+    }
+
+
+async def import_supernote_file(
+    *,
+    db: ClarityDB,
+    store: MarkdownVaultStore,
+    settings: dict[str, Any],
+    filename: str,
+    data: bytes,
+    source_key: str | None = None,
+) -> dict[str, Any]:
+    file_hash = hashlib.sha256(data).hexdigest()[:20]
+    h = f"supernote:{source_key or file_hash}"
+    if db.has_imported_hash(h):
+        return {"source": "supernote", "imported": 0, "skipped_duplicates": 1, "errors": [], "note_ids": []}
+
+    suffix = Path(filename).suffix.lower()
+    stem = Path(filename).stem.replace("_", " ").replace("-", " ").strip() or "Supernote Page"
+    attachments: list[str] = []
+
+    if suffix == ".txt":
+        content = data.decode("utf-8", errors="replace").strip()
+    elif suffix == ".pdf":
+        saved_att = store.save_attachment(filename, data)
+        attachments.append(saved_att)
+        extracted = extract_pdf_text(data)
+        content = extracted if extracted else f"Attached Supernote PDF: ![[{saved_att}]]"
+    elif suffix in (".png", ".jpg", ".jpeg", ".webp"):
+        saved_att = store.save_attachment(filename, data)
+        attachments.append(saved_att)
+        content = f"![[{saved_att}]]\n\nCaptured handwritten Supernote image (`{filename}`)."
+    elif suffix == ".note":
+        saved_att = store.save_attachment(filename, data)
+        attachments.append(saved_att)
+        content = parse_supernote_binary(data, filename)
+    else:
+        return {
+            "source": "supernote",
+            "imported": 0,
+            "skipped_duplicates": 0,
+            "errors": [f"Unsupported Supernote file type: {suffix}"],
+            "note_ids": [],
+        }
+
+    saved = await _create_note_from_source(
+        db=db,
+        store=store,
+        settings=settings,
+        source="supernote",
+        raw_content=content,
+        title_hint=stem,
+        date_str=stem,
+        category_hint="Supernote",
+        status="inbox",
+        dedup_hash=h,
+        attachments=attachments,
+    )
+    return {"source": "supernote", "imported": 1, "skipped_duplicates": 0, "errors": [], "note_ids": [saved["id"]]}
+
+
+async def import_gemini_file(
+    *,
+    db: ClarityDB,
+    store: MarkdownVaultStore,
+    settings: dict[str, Any],
+    filename: str,
+    data: bytes,
+    source_key: str | None = None,
+) -> dict[str, Any]:
+    file_hash = hashlib.sha256(data).hexdigest()[:20]
+    h = f"gemini:{source_key or file_hash}"
+    if db.has_imported_hash(h):
+        return {"source": "gemini", "imported": 0, "skipped_duplicates": 1, "errors": [], "note_ids": []}
+
+    suffix = Path(filename).suffix.lower()
+    stem = Path(filename).stem.replace("_", " ").strip() or "Gemini Meeting Summary"
+
+    if suffix == ".docx":
+        content = extract_docx_text(data)
+        if not content:
+            return {
+                "source": "gemini",
+                "imported": 0,
+                "skipped_duplicates": 0,
+                "errors": [f"Could not extract text from {filename}"],
+                "note_ids": [],
+            }
+    elif suffix in (".md", ".txt"):
+        content = data.decode("utf-8", errors="replace").strip()
+    else:
+        return {
+            "source": "gemini",
+            "imported": 0,
+            "skipped_duplicates": 0,
+            "errors": [f"Unsupported Gemini summary format: {suffix} (expected .docx or .md)"],
+            "note_ids": [],
+        }
+
+    saved = await _create_note_from_source(
+        db=db,
+        store=store,
+        settings=settings,
+        source="gemini",
+        raw_content=content,
+        title_hint=stem,
+        date_str=stem,
+        category_hint="Meeting",
+        status="inbox",
+        dedup_hash=h,
+    )
+    return {"source": "gemini", "imported": 1, "skipped_duplicates": 0, "errors": [], "note_ids": [saved["id"]]}
+
+
+async def sync_folder(
+    *,
+    db: ClarityDB,
+    store: MarkdownVaultStore,
+    settings: dict[str, Any],
+    folder_path: str,
+    kind: str,
+) -> dict[str, Any]:
+    if not folder_path or not folder_path.strip():
+        return {
+            "source": f"{kind}_sync",
+            "imported": 0,
+            "skipped_duplicates": 0,
+            "errors": [f"No {kind} folder configured."],
+            "note_ids": [],
+        }
+    root = Path(folder_path).expanduser()
+    if not root.exists() or not root.is_dir():
+        return {
+            "source": f"{kind}_sync",
+            "imported": 0,
+            "skipped_duplicates": 0,
+            "errors": [f"Folder not found: {root}"],
+            "note_ids": [],
+        }
+
+    exts = {".note", ".pdf", ".png", ".jpg", ".jpeg", ".txt"} if kind == "supernote" else {".docx", ".md", ".txt"}
+    imported = 0
+    skipped = 0
+    errors: list[str] = []
+    note_ids: list[str] = []
+
+    for p in sorted(root.rglob("*")):
+        if not p.is_file() or p.name.startswith(".") or p.suffix.lower() not in exts:
+            continue
+        try:
+            data = p.read_bytes()
+            key = content_hash(f"{p.resolve()}:{len(data)}:{int(p.stat().st_mtime)}")
+            if kind == "supernote":
+                res = await import_supernote_file(
+                    db=db, store=store, settings=settings, filename=p.name, data=data, source_key=key
+                )
+            else:
+                res = await import_gemini_file(
+                    db=db, store=store, settings=settings, filename=p.name, data=data, source_key=key
+                )
+            imported += res["imported"]
+            skipped += res["skipped_duplicates"]
+            errors.extend(res["errors"])
+            note_ids.extend(res["note_ids"])
+        except Exception as exc:
+            errors.append(f"{p.name}: {exc}")
+
+    return {
+        "source": f"{kind}_sync",
+        "imported": imported,
+        "skipped_duplicates": skipped,
+        "errors": errors,
+        "note_ids": note_ids,
+    }
