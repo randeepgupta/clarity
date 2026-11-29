@@ -1,8 +1,92 @@
 # Clarity
 
-A local-first, radically minimalist personal knowledge hub for macOS.
+**Turn scattered meeting notes and handwritten captures into one follow-up list and a 1-click brief for your next meeting.**
 
-Clarity stores every note as a plain, Obsidian-compatible Markdown file with YAML frontmatter in `~/ClarityVault/`, indexed locally with SQLite FTS5. It works **100% offline by default**, with optional toggles for the **Gemini API** or **local Ollama**.
+Clarity is a local-first, radically minimalist macOS app that brings together Granola notes, Google Meet Gemini summaries, and Supernote captures into plain, Obsidian-compatible Markdown files in `~/ClarityVault/` — indexed locally with SQLite FTS5 and working **100% offline by default**.
+
+---
+
+## How Clarity Works: Import → Merge → Follow Up → Prep
+
+```text
+  Granola / Gemini / Supernote / Quick Dump
+                     │
+                     ▼
+         1. IMPORT & ORGANIZE
+    Auto-extracts summary, tasks, due dates,
+     waiting-on items, and open questions
+                     │
+                     ▼
+           2. 1-CLICK MERGE
+  Combines Gemini + Granola + Supernote for the
+  same meeting side-by-side — zero overwrites
+                     │
+                     ▼
+             3. FOLLOW UP
+    Due Now tiles, My Tasks, Waiting on Others,
+       and Open Questions (with Resolve)
+                     │
+                     ▼
+           4. 1-CLICK PREP
+    Generate a Meeting Prep Brief by topic
+   pulling prior notes, open tasks, & questions
+```
+
+### A 60-Second Demo
+
+Suppose you just finished **Q4 Search & Sync Architecture Sync** with notes in two places:
+1. **Import**: Paste your Granola notes into the Home omnibox (or click the paperclip to upload a Gemini `.docx` summary / sync your Google Drive `Meet Recordings` & `Supernote` folders).
+2. **Merge**: Open **Today → Action & Due Now**. Clarity detects the matching meeting and offers **1-Click Merge** — combining both sources into one clean Markdown file in `~/ClarityVault/Notes/` while keeping **Gemini**, **Granola**, and **Supernote** intact in their own tabs.
+3. **Follow Up**: Everything actionable surfaces automatically:
+   - **Due Now** tiles highlight overdue and due-today tasks (with `+1d` snooze).
+   - **My Tasks** lets you check items off or quick-add new ones with a due date.
+   - **Waiting on Others** tracks delegated items (`Maya: Share sample CSV export`).
+   - **Open Questions** lets you click **Resolve** and record the decision straight back into the `.md` file.
+4. **Prep**: Before next week's sync, switch to **Today → Weekly & Prep**, click `architecture`, and get an instant **Meeting Prep Brief** with prior context, open tasks, blockers, and unresolved questions.
+
+#### What Clarity Writes to `~/ClarityVault/`
+Every note is a plain Markdown file you own forever (and can edit in Obsidian without losing custom YAML properties or custom `##` sections):
+
+```markdown
+---
+id: 2026-11-29-q4-search-sync-architecture-sync
+title: Q4 Search & Sync Architecture Sync
+date: '2026-11-29'
+category: Meeting
+status: organized
+sources: [gemini, granola]
+tags: [architecture, clarity, q4, search]
+attendees: [Devon, Maya, Randeep]
+---
+
+# Q4 Search & Sync Architecture Sync
+
+## Clarity Summary
+- Agreed to keep plain Obsidian-compatible Markdown files as the single source of truth with SQLite FTS5.
+
+## My Tasks
+- [ ] Benchmark FTS5 query latency with 5,000 markdown notes (due: 2026-11-29)
+
+## Waiting on Others
+- [ ] Maya: Share sample Granola Free Plan CSV export
+
+## Open Questions
+- [ ] Should we support automatic background Drive sync every 15 minutes?
+
+## Gemini Summary
+...
+
+## Granola Notes
+...
+```
+
+---
+
+## Key Principles
+
+- **Radically minimalist UX**: A Google-Search-simple Home omnibox (**Ask Clarity**, **Dump & Organize**, plus a **paperclip** for imports & settings) and just **2 top-right links**: **Today** (`Action & Due Now` | `Weekly & Prep`) and **Catalog**.
+- **You own your notes**: Atomic writes preserve unknown Obsidian YAML frontmatter and user-authored `##` sections verbatim.
+- **Offline & private by default**: Instant SQLite FTS5 search (`Offline Search · Matching Snippets`), local-only CORS, and a per-session `X-Clarity-Token` protecting write endpoints. Optional **Gemini API** or **local Ollama** can be enabled anytime.
 
 ---
 
@@ -16,20 +100,20 @@ Clarity stores every note as a plain, Obsidian-compatible Markdown file with YAM
 
 ### Option 1: 1-Command Installer (Recommended)
 
-Run this in Terminal to clone Clarity into `~/Clarity`, install all Python/Node dependencies, build the UI, create `~/ClarityVault/`, install the `clarity` CLI command, and add `~/Applications/Clarity.app` for Spotlight:
+Clones Clarity into `~/Clarity`, installs Python/Node dependencies, builds the UI, creates `~/ClarityVault/`, adds the `clarity` CLI command, and creates `~/Applications/Clarity.app` for Spotlight:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/randeepgupta/clarity/main/install.sh | bash
 ```
 
-Then start Clarity from anywhere:
+Launch Clarity from anywhere:
 
 ```bash
 source ~/.zshrc   # first time only
 clarity --prod    # lightweight single-server mode (http://127.0.0.1:8765)
 ```
 
-Or open **Clarity** directly from Spotlight (`⌘ Space` → `Clarity`).
+Or launch **Clarity** from Spotlight (`⌘ Space` → `Clarity`).
 
 ### Option 2: Clone & Run Locally
 
@@ -39,7 +123,7 @@ cd clarity
 ./install.sh      # sets up venv, installs deps, builds UI, adds 'clarity' CLI + Clarity.app
 ```
 
-Or skip the installer and launch straight away with `./start.sh`:
+Or run directly with `./start.sh`:
 
 ```bash
 ./start.sh        # dev mode: FastAPI (127.0.0.1:8765) + Vite HMR (localhost:5173)
@@ -47,16 +131,6 @@ Or skip the installer and launch straight away with `./start.sh`:
 ```
 
 Press `Ctrl+C` in Terminal to stop Clarity cleanly.
-
----
-
-## UX Overview
-
-- **Home**: One central omnibox with **Ask Clarity** (FTS5 search + grounded synthesis with citations), **Dump & Organize** (auto-extracts summary, tasks, due dates, waiting-on items, open questions, and tags), and a **paperclip icon** for imports & settings.
-- **Today** *(unified Action + Digest hub)*:
-  - **Action & Due Now**: **Due Now** dashboard tiles (Overdue, Due Today, Next 3 Days with `+1d` snooze), **Incoming to Organize** with **1-Click Merge** (combines Gemini, Granola, and Supernote captures side-by-side), **My Tasks** with inline quick-add + date picker, **Waiting on Others**, and **Open Questions** with inline **Resolve**.
-  - **Weekly & Prep**: **Weekly Synthesis** (7d / 14d / 30d) + **1-Click Meeting Prep Brief** by topic.
-- **Catalog**: Filterable by `Meeting`, `Idea`, `Architecture`, `Research`, and `Supernote`, with a clean Note Reader showing **Clarity View**, **Gemini**, **Granola**, **Supernote**, and editable **Raw `.md`**.
 
 ---
 
@@ -77,14 +151,10 @@ On startup, Clarity automatically scans `~/Library/CloudStorage/GoogleDrive-*/My
 
 ### 3. Manual Folder Override & Syncing
 1. Click the **paperclip icon** in the Home omnibox → **AI & Vault Settings**.
-2. Verify or paste your custom paths into:
-   - **Google Drive Meet Recordings Folder**
-   - **Google Drive Supernote Folder**
-3. Click **Save Settings**.
-4. Switch to the **Gemini Summaries** or **Supernote** tab in the paperclip modal and click **Sync Meet Recordings Now** or **Sync Supernote Folder Now**.
-   - Files are hashed and deduplicated automatically, so clicking Sync again only imports new or modified files.
+2. Verify or paste your custom paths into **Google Drive Meet Recordings Folder** and **Google Drive Supernote Folder**, then click **Save Settings**.
+3. Switch to **Gemini Summaries** or **Supernote** and click **Sync Now** (files are hashed and deduplicated automatically).
 
-> **macOS Permissions Tip:** If macOS blocks terminal/Python from reading `~/Library/CloudStorage`, grant **Full Disk Access** (or Files & Folders access) to your terminal app (Terminal / iTerm / Warp) in **System Settings → Privacy & Security → Full Disk Access**, then restart Clarity.
+> **macOS Permissions Tip:** If macOS blocks Terminal/Python from reading `~/Library/CloudStorage`, grant **Full Disk Access** to your terminal app in **System Settings → Privacy & Security → Full Disk Access**, then restart Clarity.
 
 ---
 
@@ -92,33 +162,26 @@ On startup, Clarity automatically scans `~/Library/CloudStorage/GoogleDrive-*/My
 
 Clarity works **offline by default** using SQLite FTS5 + heuristic extraction. If an optional AI provider is unreachable or unconfigured, Clarity automatically falls back to offline mode.
 
-### Option A: Gemini API (Recommended for Rich Synthesis)
+### Option A: Gemini API (Optional)
 1. Get an API key from [Google AI Studio](https://aistudio.google.com/apikey).
-2. **Via the Clarity UI (persisted in `~/ClarityVault/.clarity/settings.json`)**:
+2. **Via the Clarity UI** (key is stored locally in `~/ClarityVault/.clarity/settings.json` and never returned in full to the browser):
    - Click the **paperclip icon** → **AI & Vault Settings**.
-   - Set **AI Engine** to **Gemini API (Optional)**.
-   - Paste your key into **Gemini API Key** (e.g., `AIza...`).
-   - Optionally change **Gemini Model** (defaults to `gemini-2.5-flash`).
-   - Click **Save Settings**.
-3. **Or via Environment Variables** before running Clarity:
+   - Set **AI Engine** to **Gemini API (Optional)**, paste your key, and click **Save Settings**.
+3. **Or via Environment Variables**:
    ```bash
    export CLARITY_AI_PROVIDER=gemini
    export GEMINI_API_KEY="AIza..."
    export CLARITY_GEMINI_MODEL="gemini-2.5-flash"
    clarity --prod
    ```
+   *(When Gemini is enabled, Clarity sends only the active note text being organized, or your query/topic + top matching note snippets — never raw binary attachments or unrelated vault notes.)*
 
 ### Option B: Local Ollama (100% Private Local LLM)
 1. Install [Ollama for macOS](https://ollama.com/download) and pull a model:
    ```bash
    ollama pull llama3.2
    ```
-   *(Make sure Ollama is running locally on `http://localhost:11434`.)*
-2. **Via the Clarity UI**:
-   - Click the **paperclip icon** → **AI & Vault Settings**.
-   - Set **AI Engine** to **Local Ollama (Optional)**.
-   - Set **Ollama Base URL** (`http://localhost:11434`) and **Ollama Model** (e.g., `llama3.2` or `qwen2.5`).
-   - Click **Save Settings**.
+2. **Via the Clarity UI**: Paperclip → **AI & Vault Settings** → **Local Ollama (Optional)** → set URL (`http://localhost:11434`) and model (`llama3.2`).
 3. **Or via Environment Variables**:
    ```bash
    export CLARITY_AI_PROVIDER=ollama
@@ -129,17 +192,19 @@ Clarity works **offline by default** using SQLite FTS5 + heuristic extraction. I
 
 ---
 
-## Sources (MVP)
+## Sources & Searchability
 
-- **Granola (Free Plan)**: Markdown paste + deduplicated CSV import.
-- **Supernote**: `.note`, `.pdf`, `.png`/`.jpg`, and `.txt` upload + macOS Google Drive Supernote folder sync.
-- **Gemini Summaries**: `.docx` and `.md` upload + auto-detected macOS Google Drive `Meet Recordings` folder sync.
+| Source | Formats | Searchability |
+| :--- | :--- | :--- |
+| **Granola (Free Plan)** | Markdown paste, deduplicated CSV | Full-text indexed in SQLite FTS5 |
+| **Gemini Summaries** | `.docx`, `.md`, Drive `Meet Recordings` sync | Full-text indexed in SQLite FTS5 |
+| **Supernote** | `.txt`, `.pdf`, `.png`/`.jpg`, `.note`, Drive sync | `.txt` and text-layer `.pdf` are full-text searchable; `.png`/`.jpg`, image-only `.pdf`, and raw `.note` files are archived as attachments with an inline **Add Recognized Text** editor in the Note Reader to make handwriting searchable |
 
 ## Vault Layout
 
 ```text
 ~/ClarityVault/
 ├── Notes/          # Obsidian-compatible YYYY-MM-DD-slug.md files with YAML frontmatter
-├── Attachments/    # Imported Supernote .note / .pdf / .png files
+├── Attachments/    # Archived Supernote .note / .pdf / .png files
 └── .clarity/       # SQLite FTS5 index (clarity.db) and settings.json
 ```
