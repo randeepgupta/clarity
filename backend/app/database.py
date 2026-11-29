@@ -746,6 +746,24 @@ class ClarityDB:
             conn.commit()
         return {"id": task_id, "due_date": due_date, "text": row["text"]}
 
+    def delete_task(self, task_id: str) -> bool:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if not row:
+            return False
+        note_id = row["note_id"]
+        if note_id:
+            note = self.get_note(note_id)
+            if note:
+                note["tasks"] = [t for t in note["tasks"] if t["id"] != task_id]
+                saved = self.store.save_note(note, Path(note["file_path"]))
+                self.upsert_note(saved)
+                return True
+        with self.connect() as conn:
+            conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+            conn.commit()
+        return True
+
     def toggle_waiting(self, waiting_id: str) -> dict[str, Any] | None:
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM waiting_on WHERE id = ?", (waiting_id,)).fetchone()

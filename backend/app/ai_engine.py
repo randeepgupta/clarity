@@ -11,8 +11,24 @@ import httpx
 from .markdown_store import make_item_id, today_iso
 
 
+MONTH_MAP = {
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "may": 5,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}
+
+
 def _extract_inline_due_date(text: str) -> tuple[str, str | None]:
-    """Extract (due: YYYY-MM-DD), 'by YYYY-MM-DD', 'on/by MM/DD', 'due today', or 'due tomorrow'."""
+    """Extract (due: YYYY-MM-DD), 'by YYYY-MM-DD', 'on/by MM/DD', 'on/by Dec 5', 'due today', or 'due tomorrow'."""
     m_iso = re.search(
         r"(?:\(due:\s*(\d{4}-\d{2}-\d{2})\)|\b(?:due|by|on)\s+(\d{4}-\d{2}-\d{2})\b)",
         text,
@@ -33,7 +49,24 @@ def _extract_inline_due_date(text: str) -> tuple[str, str | None]:
             year += 2000
         try:
             dt = datetime(year, month, day)
-            # If no explicit year and date already passed by > 60 days, assume next year
+            if not yr_raw and (today - dt).days > 60:
+                dt = datetime(year + 1, month, day)
+            return text.strip(), dt.strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+
+    m_mon = re.search(
+        r"\b(?:due|by|on)?\s*(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?\b",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if m_mon:
+        month = MONTH_MAP[m_mon.group(1).lower()]
+        day = int(m_mon.group(2))
+        yr_raw = m_mon.group(3)
+        year = int(yr_raw) if yr_raw else today.year
+        try:
+            dt = datetime(year, month, day)
             if not yr_raw and (today - dt).days > 60:
                 dt = datetime(year + 1, month, day)
             return text.strip(), dt.strftime("%Y-%m-%d")

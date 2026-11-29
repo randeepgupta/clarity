@@ -161,6 +161,10 @@ export const api = {
     });
   },
 
+  deleteTask(id: string): Promise<{ deleted: boolean }> {
+    return req(`/api/tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
   toggleWaiting(id: string): Promise<{ id: string; resolved: boolean }> {
     return req(`/api/waiting/${encodeURIComponent(id)}/toggle`, { method: "POST" });
   },

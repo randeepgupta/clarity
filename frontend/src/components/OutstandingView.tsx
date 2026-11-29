@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CalendarClock, Check, GitMerge, Plus } from "lucide-react";
+import { CalendarClock, Check, GitMerge, Plus, X } from "lucide-react";
 import { api } from "../api";
 import type { NoteSummary, OutstandingData, TaskItem } from "../types";
 import { stripMarkdown } from "./MarkdownView";
@@ -91,6 +91,12 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
 
   async function handleSetTaskDue(taskId: string, dueDate: string) {
     await api.updateTaskDueDate(taskId, dueDate || null);
+    onVaultChanged();
+    await load();
+  }
+
+  async function handleDeleteTask(taskId: string) {
+    await api.deleteTask(taskId);
     onVaultChanged();
     await load();
   }
@@ -413,13 +419,24 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                     )}
                   </div>
                 </label>
-                <input
-                  type="date"
-                  className="date-input-sm"
-                  value={t.due_date || ""}
-                  onChange={(e) => handleSetTaskDue(t.id, e.target.value)}
-                  title="Set due date"
-                />
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <input
+                    type="date"
+                    className="date-input-sm"
+                    value={t.due_date || ""}
+                    onChange={(e) => handleSetTaskDue(t.id, e.target.value)}
+                    title="Set due date"
+                  />
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => handleDeleteTask(t.id)}
+                    title="Delete task"
+                    aria-label="Delete task"
+                    style={{ padding: "4px 6px" }}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
               </div>
             ))
           )}

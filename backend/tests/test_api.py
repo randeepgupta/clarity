@@ -275,6 +275,21 @@ Written directly inside Obsidian with [[Wikilinks]] and a callout.
     # Verify the follow-up meeting appears in Meeting Prep Brief
     brief = client.post("/api/digest/prep-brief", json={"topic": "Obsidian Strategy"}, headers=headers).json()
     assert "Follow up meeting on 12/1" in brief["brief_markdown"]
+    # Verify editing the date in the note replaces the stale open task on Re-organize
+    client.patch(
+        "/api/notes/2026-11-29-obsidian-strategy",
+        json={
+            "clarity_summary": "Updated local-first architecture notes (typo fixed).\nFollow up meeting On Dec 5",
+        },
+        headers=headers,
+    )
+    reorg2 = client.post("/api/notes/2026-11-29-obsidian-strategy/reorganize", headers=headers).json()
+    task_texts2 = {t["text"]: t for t in reorg2["tasks"]}
+    assert "Follow up meeting on 12/1" not in task_texts2
+    assert "Follow up meeting On Dec 5" in task_texts2
+    assert task_texts2["Follow up meeting On Dec 5"]["due_date"].endswith("-12-05")
+    assert "Verify atomic writes" in task_texts2 and task_texts2["Verify atomic writes"]["completed"] is True
+
     # Custom Obsidian YAML & sections still intact after Re-organize
     meta_reorg, body_reorg = parse_frontmatter(note_path.read_text(encoding="utf-8"))
     assert meta_reorg["project"] == "ClarityCore"

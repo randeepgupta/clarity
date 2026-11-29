@@ -289,52 +289,63 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
         note["tags"] = sorted(set((note.get("tags") or []) + (organized.get("tags") or [])))[:8]
         note["attendees"] = sorted(set((note.get("attendees") or []) + (organized.get("attendees") or [])))[:12]
 
-        # Merge newly extracted tasks without losing existing completed state or due dates
-        existing_tasks = {t["text"].strip().lower(): t for t in (note.get("tasks") or [])}
+        # Reconcile tasks: always preserve completed tasks; replace stale open tasks with newly extracted ones
+        prev_tasks = {t["text"].strip().lower(): t for t in (note.get("tasks") or [])}
+        reconciled_tasks: dict[str, dict[str, Any]] = {
+            k: t for k, t in prev_tasks.items() if t.get("completed")
+        }
         for t in organized.get("tasks") or []:
             k = t["text"].strip().lower()
-            if k not in existing_tasks:
-                existing_tasks[k] = {
-                    "id": make_item_id(note_id, "task", t["text"]),
-                    "note_id": note_id,
-                    "text": t["text"].strip(),
-                    "completed": bool(t.get("completed", False)),
-                    "due_date": t.get("due_date"),
-                }
-            elif not existing_tasks[k].get("due_date") and t.get("due_date"):
-                existing_tasks[k]["due_date"] = t["due_date"]
-        note["tasks"] = list(existing_tasks.values())
+            if k in reconciled_tasks:
+                continue
+            prev = prev_tasks.get(k)
+            reconciled_tasks[k] = {
+                "id": make_item_id(note_id, "task", t["text"]),
+                "note_id": note_id,
+                "text": t["text"].strip(),
+                "completed": bool(t.get("completed", False)),
+                "due_date": t.get("due_date") or (prev.get("due_date") if prev else None),
+            }
+        note["tasks"] = list(reconciled_tasks.values())
 
-        # Merge waiting_on without losing resolved state
-        existing_wait = {
+        # Reconcile waiting_on: always preserve resolved items; replace stale open ones
+        prev_wait = {
             f"{w.get('owner', 'Someone').strip().lower()}:{w['text'].strip().lower()}": w
             for w in (note.get("waiting_on") or [])
         }
+        reconciled_wait: dict[str, dict[str, Any]] = {
+            k: w for k, w in prev_wait.items() if w.get("resolved")
+        }
         for w in organized.get("waiting_on") or []:
             k = f"{w.get('owner', 'Someone').strip().lower()}:{w['text'].strip().lower()}"
-            if k not in existing_wait:
-                existing_wait[k] = {
-                    "id": make_item_id(note_id, "wait", k),
-                    "note_id": note_id,
-                    "owner": w.get("owner") or "Someone",
-                    "text": w["text"].strip(),
-                    "resolved": False,
-                }
-        note["waiting_on"] = list(existing_wait.values())
+            if k in reconciled_wait:
+                continue
+            reconciled_wait[k] = {
+                "id": make_item_id(note_id, "wait", k),
+                "note_id": note_id,
+                "owner": w.get("owner") or "Someone",
+                "text": w["text"].strip(),
+                "resolved": False,
+            }
+        note["waiting_on"] = list(reconciled_wait.values())
 
-        # Merge open_questions without losing resolved state or resolution text
-        existing_qs = {q["question"].strip().lower(): q for q in (note.get("open_questions") or [])}
+        # Reconcile open_questions: always preserve resolved items; replace stale open ones
+        prev_qs = {q["question"].strip().lower(): q for q in (note.get("open_questions") or [])}
+        reconciled_qs: dict[str, dict[str, Any]] = {
+            k: q for k, q in prev_qs.items() if q.get("resolved")
+        }
         for q in organized.get("open_questions") or []:
             k = q["question"].strip().lower()
-            if k not in existing_qs:
-                existing_qs[k] = {
-                    "id": make_item_id(note_id, "q", q["question"]),
-                    "note_id": note_id,
-                    "question": q["question"].strip(),
-                    "resolved": False,
-                    "resolution": "",
-                }
-        note["open_questions"] = list(existing_qs.values())
+            if k in reconciled_qs:
+                continue
+            reconciled_qs[k] = {
+                "id": make_item_id(note_id, "q", q["question"]),
+                "note_id": note_id,
+                "question": q["question"].strip(),
+                "resolved": False,
+                "resolution": "",
+            }
+        note["open_questions"] = list(reconciled_qs.values())
 
         saved = store.save_note(note, Path(note["file_path"]))
         db.upsert_note(saved)
@@ -380,6 +391,13 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
         if not res:
             raise HTTPException(status_code=404, detail="Task not found.")
         return res
+
+    @app.delete("/api/tasks/{task_id}")
+    async def delete_task(task_id: str) -> dict[str, Any]:
+        ok = db.delete_task(task_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Task not found.")
+        return {"deleted": True, "id": task_id}
 
     @app.post("/api/waiting/{waiting_id}/toggle")
     async def toggle_waiting(waiting_id: str) -> dict[str, Any]:
