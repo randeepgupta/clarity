@@ -34,6 +34,8 @@ Clarity is a local-first, radically minimalist macOS app that brings together Gr
 
 ### A 60-Second Demo
 
+> **Watch the 28-second walkthrough**: [docs/clarity-demo.mp4](docs/clarity-demo.mp4)
+
 Suppose you just finished **Q4 Search & Sync Architecture Sync** with notes in two places:
 1. **Import**: Paste your Granola notes into the Home omnibox (or click the paperclip to upload a Gemini `.docx` summary / sync your Google Drive `Meet Recordings` & `Supernote` folders).
 2. **Merge**: Open **Today → Action & Due Now**. Clarity detects the matching meeting and offers **1-Click Merge** — combining both sources into one clean Markdown file in `~/ClarityVault/Notes/` while keeping **Gemini**, **Granola**, and **Supernote** intact in their own tabs.
