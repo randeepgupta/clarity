@@ -52,9 +52,69 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 28px;
-  background: rgba(255, 255, 255, 0.9);
+  gap: 16px;
+  padding: 12px 28px;
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(10px);
+  border-bottom: 1px solid transparent;
+}
+
+.topbar.has-omnibox {
+  border-bottom-color: var(--border);
+}
+
+.persistent-omnibox-wrap {
+  flex: 1;
+  max-width: 580px;
+  position: relative;
+}
+
+.persistent-omnibox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 7px 5px 14px;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.persistent-omnibox:focus-within {
+  background: var(--bg);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.persistent-omnibox input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13.5px;
+  min-width: 100px;
+}
+
+.persistent-omnibox input::placeholder {
+  color: var(--ink-faint);
+}
+
+.persistent-result-bar {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.persistent-result-inner {
+  padding: 14px 16px;
 }
 
 .brand-btn {

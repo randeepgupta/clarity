@@ -221,6 +221,14 @@ Written directly inside Obsidian with [[Wikilinks]] and a callout.
     assert client.post(f"/api/tasks/{task_id}/toggle", headers=headers).status_code == 200
     assert client.patch(f"/api/tasks/{task_id}", json={"due_date": "2026-12-01"}, headers=headers).status_code == 200
     assert client.post(f"/api/questions/{q_id}/resolve", json={"resolution": "Yes, preserve all YAML"}, headers=headers).status_code == 200
+    assert client.patch(
+        "/api/notes/2026-11-29-obsidian-strategy",
+        json={
+            "clarity_summary": "Updated local-first architecture notes (typo fixed).",
+            "granola_content": "Corrected Granola transcript excerpt.",
+        },
+        headers=headers,
+    ).status_code == 200
 
     # Verify the rewritten file on disk preserved EVERY custom YAML property and custom section
     raw_after = note_path.read_text(encoding="utf-8")

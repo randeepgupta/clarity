@@ -102,6 +102,25 @@ export const api = {
     });
   },
 
+  updateNote(
+    id: string,
+    updates: {
+      title?: string;
+      category?: string;
+      tags?: string[];
+      clarity_summary?: string;
+      gemini_content?: string;
+      granola_content?: string;
+      supernote_content?: string;
+    }
+  ): Promise<NoteDetail> {
+    return req(`/api/notes/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
+    });
+  },
+
   organizeNote(id: string): Promise<NoteDetail> {
     return req(`/api/notes/${encodeURIComponent(id)}/organize`, { method: "POST" });
   },

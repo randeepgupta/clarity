@@ -17,28 +17,51 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
   const [note, setNote] = useState<NoteDetail | null>(null);
   const [tab, setTab] = useState<ReaderTab>(initialTab);
   const [rawDraft, setRawDraft] = useState("");
+  const [titleDraft, setTitleDraft] = useState("");
+  const [categoryDraft, setCategoryDraft] = useState("Idea");
+  const [tagsDraft, setTagsDraft] = useState("");
+  const [summaryDraft, setSummaryDraft] = useState("");
+  const [geminiDraft, setGeminiDraft] = useState("");
+  const [granolaDraft, setGranolaDraft] = useState("");
   const [supernoteDraft, setSupernoteDraft] = useState("");
+  const [editingClarity, setEditingClarity] = useState(false);
+  const [editingGemini, setEditingGemini] = useState(false);
+  const [editingGranola, setEditingGranola] = useState(false);
   const [editingSupernote, setEditingSupernote] = useState(false);
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  function syncDrafts(n: NoteDetail) {
+    setNote(n);
+    setRawDraft(n.raw_markdown);
+    setTitleDraft(n.title);
+    setCategoryDraft(n.category);
+    setTagsDraft(n.tags.join(", "));
+    setSummaryDraft(n.clarity_summary || "");
+    setGeminiDraft(n.gemini_content || "");
+    setGranolaDraft(n.granola_content || "");
+    setSupernoteDraft(n.supernote_content || "");
+  }
+
   useEffect(() => {
     if (!noteId) {
       setNote(null);
+      setEditingClarity(false);
+      setEditingGemini(false);
+      setEditingGranola(false);
       setEditingSupernote(false);
       return;
     }
     setLoading(true);
     setTab(initialTab);
+    setEditingClarity(false);
+    setEditingGemini(false);
+    setEditingGranola(false);
     setEditingSupernote(initialTab === "supernote");
     api
       .getNote(noteId)
-      .then((n) => {
-        setNote(n);
-        setRawDraft(n.raw_markdown);
-        setSupernoteDraft(n.supernote_content || "");
-      })
+      .then((n) => syncDrafts(n))
       .finally(() => setLoading(false));
   }, [noteId, initialTab]);
 
@@ -58,24 +81,49 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
     setSaving(true);
     try {
       const updated = await api.saveRawMarkdown(note.id, rawDraft);
-      setNote(updated);
-      setRawDraft(updated.raw_markdown);
-      setSupernoteDraft(updated.supernote_content || "");
+      syncDrafts(updated);
       onChanged();
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleSaveSupernote() {
+  async function handleSaveClarity() {
     if (!note) return;
     setSaving(true);
     try {
-      const updated = await api.saveSupernoteText(note.id, supernoteDraft);
-      setNote(updated);
-      setRawDraft(updated.raw_markdown);
-      setSupernoteDraft(updated.supernote_content || "");
-      setEditingSupernote(false);
+      const updated = await api.updateNote(note.id, {
+        title: titleDraft.trim() || note.title,
+        category: categoryDraft,
+        tags: tagsDraft
+          .split(",")
+          .map((t) => t.trim().replace(/^#/, ""))
+          .filter(Boolean),
+        clarity_summary: summaryDraft,
+      });
+      syncDrafts(updated);
+      setEditingClarity(false);
+      onChanged();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSaveSection(field: "gemini_content" | "granola_content" | "supernote_content") {
+    if (!note) return;
+    setSaving(true);
+    try {
+      const value =
+        field === "gemini_content"
+          ? geminiDraft
+          : field === "granola_content"
+            ? granolaDraft
+            : supernoteDraft;
+      const updated = await api.updateNote(note.id, { [field]: value });
+      syncDrafts(updated);
+      if (field === "gemini_content") setEditingGemini(false);
+      if (field === "granola_content") setEditingGranola(false);
+      if (field === "supernote_content") setEditingSupernote(false);
       onChanged();
     } finally {
       setSaving(false);
@@ -171,7 +219,7 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
             <div className="empty-state">Loading note...</div>
           ) : tab === "clarity" ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-              {note.tags.length > 0 && (
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <div className="row-meta">
                   {note.tags.map((t) => (
                     <span key={t} className="pill">
@@ -182,16 +230,69 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
                     <span>· People: {note.attendees.join(", ")}</span>
                   )}
                 </div>
-              )}
-
-              <div>
-                <div className="section-label">Summary</div>
-                {note.clarity_summary ? (
-                  <MarkdownView content={note.clarity_summary} />
-                ) : (
-                  <div className="row-meta">No summary yet.</div>
+                {!editingClarity && (
+                  <button className="btn btn-sm" onClick={() => setEditingClarity(true)}>
+                    <Pencil size={13} />
+                    Edit Note
+                  </button>
                 )}
               </div>
+
+              {editingClarity ? (
+                <div style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 14, background: "var(--bg-subtle)" }}>
+                  <div className="form-field">
+                    <label>Title</label>
+                    <input value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} />
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                    <div className="form-field">
+                      <label>Category</label>
+                      <select value={categoryDraft} onChange={(e) => setCategoryDraft(e.target.value)}>
+                        {["Meeting", "Idea", "Architecture", "Research", "Supernote"].map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="form-field">
+                      <label>Tags (comma-separated)</label>
+                      <input value={tagsDraft} onChange={(e) => setTagsDraft(e.target.value)} />
+                    </div>
+                  </div>
+                  <div className="form-field">
+                    <label>Clarity Summary (Markdown)</label>
+                    <textarea
+                      className="raw-editor"
+                      style={{ minHeight: 160, background: "var(--bg)" }}
+                      value={summaryDraft}
+                      onChange={(e) => setSummaryDraft(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button className="btn btn-sm btn-primary" disabled={saving} onClick={handleSaveClarity}>
+                      <Save size={13} />
+                      {saving ? "Saving..." : "Save Changes"}
+                    </button>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => {
+                        syncDrafts(note);
+                        setEditingClarity(false);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <div className="section-label">Summary</div>
+                  {note.clarity_summary ? (
+                    <MarkdownView content={note.clarity_summary} />
+                  ) : (
+                    <div className="row-meta">No summary yet.</div>
+                  )}
+                </div>
+              )}
 
               {note.tasks.length > 0 && (
                 <div>
@@ -248,21 +349,99 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
               )}
             </div>
           ) : tab === "gemini" ? (
-            note.gemini_content ? (
-              <MarkdownView content={note.gemini_content} />
-            ) : (
-              <div className="empty-state">
-                No Gemini summary attached to this note yet. Import one via the paperclip icon and merge it in Outstanding.
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                <span className="row-meta">Gemini Summary</span>
+                {!editingGemini && (
+                  <button className="btn btn-sm" onClick={() => setEditingGemini(true)}>
+                    <Pencil size={13} />
+                    {note.gemini_content ? "Edit Gemini" : "Add Gemini"}
+                  </button>
+                )}
               </div>
-            )
+              {editingGemini ? (
+                <div>
+                  <textarea
+                    className="raw-editor"
+                    style={{ minHeight: 240 }}
+                    value={geminiDraft}
+                    onChange={(e) => setGeminiDraft(e.target.value)}
+                  />
+                  <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                    <button
+                      className="btn btn-sm btn-primary"
+                      disabled={saving}
+                      onClick={() => handleSaveSection("gemini_content")}
+                    >
+                      <Save size={13} />
+                      {saving ? "Saving..." : "Save Changes"}
+                    </button>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => {
+                        setGeminiDraft(note.gemini_content || "");
+                        setEditingGemini(false);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : note.gemini_content ? (
+                <MarkdownView content={note.gemini_content} />
+              ) : (
+                <div className="empty-state">
+                  No Gemini summary attached yet. Import one via the paperclip icon or click "Add Gemini" above.
+                </div>
+              )}
+            </div>
           ) : tab === "granola" ? (
-            note.granola_content ? (
-              <MarkdownView content={note.granola_content} />
-            ) : (
-              <div className="empty-state">
-                No Granola notes attached to this note yet.
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                <span className="row-meta">Granola Notes</span>
+                {!editingGranola && (
+                  <button className="btn btn-sm" onClick={() => setEditingGranola(true)}>
+                    <Pencil size={13} />
+                    {note.granola_content ? "Edit Granola" : "Add Granola"}
+                  </button>
+                )}
               </div>
-            )
+              {editingGranola ? (
+                <div>
+                  <textarea
+                    className="raw-editor"
+                    style={{ minHeight: 240 }}
+                    value={granolaDraft}
+                    onChange={(e) => setGranolaDraft(e.target.value)}
+                  />
+                  <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                    <button
+                      className="btn btn-sm btn-primary"
+                      disabled={saving}
+                      onClick={() => handleSaveSection("granola_content")}
+                    >
+                      <Save size={13} />
+                      {saving ? "Saving..." : "Save Changes"}
+                    </button>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => {
+                        setGranolaDraft(note.granola_content || "");
+                        setEditingGranola(false);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : note.granola_content ? (
+                <MarkdownView content={note.granola_content} />
+              ) : (
+                <div className="empty-state">
+                  No Granola notes attached yet. Paste via the paperclip icon or click "Add Granola" above.
+                </div>
+              )}
+            </div>
           ) : tab === "supernote" ? (
             <div>
               {imageAttachments.map((att) => (
@@ -309,7 +488,7 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
                     <button
                       className="btn btn-sm btn-primary"
                       disabled={saving}
-                      onClick={handleSaveSupernote}
+                      onClick={() => handleSaveSection("supernote_content")}
                     >
                       <Save size={13} />
                       {saving ? "Saving & Indexing..." : "Save & Index Text"}

@@ -35,6 +35,7 @@ from .models import (
     Citation,
     DumpRequest,
     MergeRequest,
+    NoteUpdateRequest,
     PrepBriefRequest,
     QuickTaskRequest,
     RawMarkdownUpdate,
@@ -189,6 +190,36 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
         note["supernote_content"] = payload.supernote_content.strip()
         if "supernote" not in note["sources"]:
             note["sources"].append("supernote")
+        saved = store.save_note(note, Path(note["file_path"]))
+        db.upsert_note(saved)
+        return db.get_note(saved["id"]) or saved
+
+    @app.patch("/api/notes/{note_id}")
+    async def update_note_fields(note_id: str, payload: NoteUpdateRequest) -> dict[str, Any]:
+        note = db.get_note(note_id)
+        if not note:
+            raise HTTPException(status_code=404, detail="Note not found.")
+        updates = payload.model_dump(exclude_none=True)
+        if "title" in updates and updates["title"].strip():
+            note["title"] = updates["title"].strip()
+        if "category" in updates:
+            note["category"] = updates["category"]
+        if "tags" in updates:
+            note["tags"] = [t.strip().lstrip("#").lower() for t in updates["tags"] if t.strip()]
+        if "clarity_summary" in updates:
+            note["clarity_summary"] = updates["clarity_summary"].strip()
+        if "gemini_content" in updates:
+            note["gemini_content"] = updates["gemini_content"].strip()
+            if note["gemini_content"] and "gemini" not in note["sources"]:
+                note["sources"].append("gemini")
+        if "granola_content" in updates:
+            note["granola_content"] = updates["granola_content"].strip()
+            if note["granola_content"] and "granola" not in note["sources"]:
+                note["sources"].append("granola")
+        if "supernote_content" in updates:
+            note["supernote_content"] = updates["supernote_content"].strip()
+            if note["supernote_content"] and "supernote" not in note["sources"]:
+                note["sources"].append("supernote")
         saved = store.save_note(note, Path(note["file_path"]))
         db.upsert_note(saved)
         return db.get_note(saved["id"]) or saved

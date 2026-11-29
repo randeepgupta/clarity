@@ -129,6 +129,16 @@ class SupernoteTextUpdate(BaseModel):
     supernote_content: str
 
 
+class NoteUpdateRequest(BaseModel):
+    title: str | None = None
+    category: Category | None = None
+    tags: list[str] | None = None
+    clarity_summary: str | None = None
+    gemini_content: str | None = None
+    granola_content: str | None = None
+    supernote_content: str | None = None
+
+
 class SettingsUpdate(BaseModel):
     ai_provider: AIProvider | None = None
     gemini_api_key: str | None = None

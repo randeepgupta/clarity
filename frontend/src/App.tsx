@@ -4,6 +4,7 @@ import { CatalogView } from "./components/CatalogView";
 import { HomeView } from "./components/HomeView";
 import { ImportSettingsModal } from "./components/ImportSettingsModal";
 import { NoteReader, type ReaderTab } from "./components/NoteReader";
+import { PersistentOmnibox } from "./components/PersistentOmnibox";
 import { TodayView } from "./components/TodayView";
 import type { ViewName } from "./types";
 
@@ -33,7 +34,7 @@ export function App() {
 
   return (
     <>
-      <header className="topbar">
+      <header className={`topbar ${view !== "home" ? "has-omnibox" : ""}`}>
         <div>
           {view !== "home" && (
             <button className="brand-btn" onClick={() => setView("home")}>
@@ -41,6 +42,15 @@ export function App() {
             </button>
           )}
         </div>
+
+        {view !== "home" && (
+          <PersistentOmnibox
+            onOpenImports={() => setImportsOpen(true)}
+            onOpenNote={(id) => openNote(id)}
+            onVaultChanged={bumpRefresh}
+          />
+        )}
+
         <nav className="topnav" aria-label="Primary">
           <button
             className={`nav-link ${view === "today" ? "active" : ""}`}
