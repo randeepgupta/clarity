@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { CatalogView } from "./components/CatalogView";
-import { DigestView } from "./components/DigestView";
 import { HomeView } from "./components/HomeView";
 import { ImportSettingsModal } from "./components/ImportSettingsModal";
 import { NoteReader } from "./components/NoteReader";
-import { OutstandingView } from "./components/OutstandingView";
+import { TodayView } from "./components/TodayView";
 import type { ViewName } from "./types";
 
 export function App() {
@@ -38,17 +37,11 @@ export function App() {
         </div>
         <nav className="topnav" aria-label="Primary">
           <button
-            className={`nav-link ${view === "outstanding" ? "active" : ""}`}
-            onClick={() => setView("outstanding")}
+            className={`nav-link ${view === "today" ? "active" : ""}`}
+            onClick={() => setView("today")}
           >
-            Outstanding
+            Today
             {inboxCount > 0 && <span className="nav-dot">{inboxCount}</span>}
-          </button>
-          <button
-            className={`nav-link ${view === "digest" ? "active" : ""}`}
-            onClick={() => setView("digest")}
-          >
-            Digest
           </button>
           <button
             className={`nav-link ${view === "catalog" ? "active" : ""}`}
@@ -63,23 +56,16 @@ export function App() {
         <HomeView
           onOpenImports={() => setImportsOpen(true)}
           onOpenNote={(id) => setActiveNoteId(id)}
-          onGoOutstanding={() => setView("outstanding")}
+          onGoToday={() => setView("today")}
           onVaultChanged={bumpRefresh}
         />
       )}
 
-      {view === "outstanding" && (
-        <OutstandingView
+      {view === "today" && (
+        <TodayView
           refreshKey={refreshKey}
           onOpenNote={(id) => setActiveNoteId(id)}
           onVaultChanged={bumpRefresh}
-        />
-      )}
-
-      {view === "digest" && (
-        <DigestView
-          refreshKey={refreshKey}
-          onOpenNote={(id) => setActiveNoteId(id)}
         />
       )}
 

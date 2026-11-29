@@ -7,14 +7,14 @@ import { MarkdownView } from "./MarkdownView";
 interface Props {
   onOpenImports: () => void;
   onOpenNote: (id: string) => void;
-  onGoOutstanding: () => void;
+  onGoToday: () => void;
   onVaultChanged: () => void;
 }
 
 export function HomeView({
   onOpenImports,
   onOpenNote,
-  onGoOutstanding,
+  onGoToday,
   onVaultChanged,
 }: Props) {
   const [text, setText] = useState("");
@@ -132,8 +132,8 @@ export function HomeView({
             <button className="btn btn-sm" onClick={() => onOpenNote(dumpedNote.id)}>
               Open Note
             </button>
-            <button className="btn btn-sm btn-ghost" onClick={onGoOutstanding}>
-              Review in Outstanding
+            <button className="btn btn-sm btn-ghost" onClick={onGoToday}>
+              Review in Today
             </button>
           </div>
         )}
