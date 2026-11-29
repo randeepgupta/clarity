@@ -241,9 +241,11 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
         if not note:
             raise HTTPException(status_code=404, detail="Note not found.")
 
+        existing_summary = (note.get("clarity_summary") or "").strip()
         combined = "\n\n".join(
             part.strip()
             for part in (
+                existing_summary,
                 note.get("gemini_content") or "",
                 note.get("granola_content") or "",
                 note.get("supernote_content") or "",
@@ -252,7 +254,7 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
             if part and part.strip()
         )
         if not combined:
-            combined = (note.get("clarity_summary") or note.get("title") or "").strip()
+            combined = (note.get("title") or "").strip()
 
         settings = app_cfg.load_settings()
         primary_source = (note.get("sources") or ["manual"])[0]
@@ -264,7 +266,25 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
             category_hint=None,
         )
 
-        note["clarity_summary"] = organized["clarity_summary"]
+        # Preserve user-edited Clarity Summary lines; only append genuinely new extracted lines
+        new_summary = (organized.get("clarity_summary") or "").strip()
+        if existing_summary and new_summary:
+            existing_norm = {
+                line.strip().lstrip("-*• ").lower()
+                for line in existing_summary.splitlines()
+                if line.strip()
+            }
+            additions = [
+                line
+                for line in new_summary.splitlines()
+                if line.strip() and line.strip().lstrip("-*• ").lower() not in existing_norm
+            ]
+            note["clarity_summary"] = (
+                f"{existing_summary}\n" + "\n".join(additions) if additions else existing_summary
+            ).strip()
+        elif new_summary:
+            note["clarity_summary"] = new_summary
+
         note["category"] = organized["category"]
         note["tags"] = sorted(set((note.get("tags") or []) + (organized.get("tags") or [])))[:8]
         note["attendees"] = sorted(set((note.get("attendees") or []) + (organized.get("attendees") or [])))[:12]

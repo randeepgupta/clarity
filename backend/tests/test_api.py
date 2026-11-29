@@ -247,27 +247,34 @@ Written directly inside Obsidian with [[Wikilinks]] and a callout.
     ask = client.post("/api/ask", json={"query": "Wikilinks callout"}, headers=headers).json()
     assert any(c["note_id"] == "2026-11-29-obsidian-strategy" for c in ask["citations"])
 
-    # Edit source content with a new task & question, then Re-organize -> preserves completed task + Obsidian YAML/sections
+    # Edit Clarity Summary (adding "follow up meeting on 12/1") AND source content, then Re-organize:
+    # must NEVER delete user edits in Clarity Summary, and should extract the dated follow-up!
     client.patch(
         "/api/notes/2026-11-29-obsidian-strategy",
         json={
+            "clarity_summary": "Updated local-first architecture notes (typo fixed).\nFollow up meeting on 12/1",
             "granola_content": (
                 "Follow-up discussion on architecture.\n"
                 "- [ ] Ship benchmark dashboard due today\n"
                 "Waiting on Devon: Approve final API contract\n"
                 "Should we cache FTS5 snippets?"
-            )
+            ),
         },
         headers=headers,
     )
     reorg = client.post("/api/notes/2026-11-29-obsidian-strategy/reorganize", headers=headers)
     assert reorg.status_code == 200
     reorg_note = reorg.json()
+    assert "Follow up meeting on 12/1" in reorg_note["clarity_summary"]
     task_texts = {t["text"]: t for t in reorg_note["tasks"]}
     assert "Verify atomic writes" in task_texts and task_texts["Verify atomic writes"]["completed"] is True
+    assert "Follow up meeting on 12/1" in task_texts and task_texts["Follow up meeting on 12/1"]["due_date"].endswith("-12-01")
     assert "Ship benchmark dashboard due today" in task_texts and task_texts["Ship benchmark dashboard due today"]["due_date"] is not None
     assert any(w["owner"] == "Devon" for w in reorg_note["waiting_on"])
     assert any("cache FTS5 snippets" in q["question"] for q in reorg_note["open_questions"])
+    # Verify the follow-up meeting appears in Meeting Prep Brief
+    brief = client.post("/api/digest/prep-brief", json={"topic": "Obsidian Strategy"}, headers=headers).json()
+    assert "Follow up meeting on 12/1" in brief["brief_markdown"]
     # Custom Obsidian YAML & sections still intact after Re-organize
     meta_reorg, body_reorg = parse_frontmatter(note_path.read_text(encoding="utf-8"))
     assert meta_reorg["project"] == "ClarityCore"
