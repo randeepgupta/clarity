@@ -558,6 +558,134 @@ select {
   color: var(--ink-muted);
 }
 
+/* Due Now Dashboard Tiles */
+.due-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.due-summary-tile {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 13px 16px;
+  background: var(--bg-subtle);
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.due-summary-tile:hover {
+  border-color: var(--border-strong);
+}
+
+.due-summary-tile.active {
+  background: var(--bg);
+  border-color: var(--ink);
+}
+
+.due-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.due-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.due-dot-overdue {
+  background: #dc2626;
+}
+
+.due-dot-today {
+  background: #2563eb;
+}
+
+.due-dot-soon {
+  background: #6b7280;
+}
+
+.due-tiles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.due-tile {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+.due-tile-overdue {
+  border-left: 3px solid #dc2626;
+}
+
+.due-tile-today {
+  border-left: 3px solid #2563eb;
+}
+
+.due-tile-soon {
+  border-left: 3px solid #9ca3af;
+}
+
+.due-tile-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.due-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.due-badge-overdue {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.due-badge-today {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.due-badge-soon {
+  background: var(--bg-hover);
+  color: var(--ink-muted);
+}
+
+.due-tile-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.date-input-sm {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--ink-muted);
+  background: var(--bg);
+}
+
 .prose-box {
   border: 1px solid var(--border);
   border-radius: var(--radius);

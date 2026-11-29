@@ -107,6 +107,10 @@ class QuickTaskRequest(BaseModel):
     note_id: str | None = None
 
 
+class UpdateTaskRequest(BaseModel):
+    due_date: str | None = None
+
+
 class QuickWaitingRequest(BaseModel):
     owner: str
     text: str

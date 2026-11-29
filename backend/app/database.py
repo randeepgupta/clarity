@@ -698,6 +698,32 @@ class ClarityDB:
             conn.commit()
         return {"id": task_id, "completed": new_completed, "text": row["text"]}
 
+    def update_task_due_date(self, task_id: str, due_date: str | None) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if not row:
+            return None
+        note_id = row["note_id"]
+        if note_id:
+            note = self.get_note(note_id)
+            if note:
+                for t in note["tasks"]:
+                    if t["id"] == task_id:
+                        t["due_date"] = due_date
+                saved = self.store.save_note(note, Path(note["file_path"]))
+                self.upsert_note(saved)
+                return {
+                    "id": task_id,
+                    "note_id": note_id,
+                    "text": row["text"],
+                    "completed": bool(row["completed"]),
+                    "due_date": due_date,
+                }
+        with self.connect() as conn:
+            conn.execute("UPDATE tasks SET due_date = ? WHERE id = ?", (due_date, task_id))
+            conn.commit()
+        return {"id": task_id, "due_date": due_date, "text": row["text"]}
+
     def toggle_waiting(self, waiting_id: str) -> dict[str, Any] | None:
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM waiting_on WHERE id = ?", (waiting_id,)).fetchone()

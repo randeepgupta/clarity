@@ -1,8 +1,30 @@
 import { useEffect, useState } from "react";
-import { Check, GitMerge, Plus } from "lucide-react";
+import { CalendarClock, Check, GitMerge, Plus } from "lucide-react";
 import { api } from "../api";
-import type { NoteSummary, OutstandingData } from "../types";
+import type { NoteSummary, OutstandingData, TaskItem } from "../types";
 import { stripMarkdown } from "./MarkdownView";
+
+function localTodayIso(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function addDaysIso(baseIso: string, delta: number): string {
+  const [y, m, d] = baseIso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d + delta);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+function dayDiff(fromIso: string, toIso: string): number {
+  const [y1, m1, d1] = fromIso.split("-").map(Number);
+  const [y2, m2, d2] = toIso.split("-").map(Number);
+  const t1 = new Date(y1, m1 - 1, d1).getTime();
+  const t2 = new Date(y2, m2 - 1, d2).getTime();
+  return Math.round((t2 - t1) / (1000 * 60 * 60 * 24));
+}
 
 interface Props {
   refreshKey: number;
@@ -15,6 +37,8 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
   const [allNotes, setAllNotes] = useState<NoteSummary[]>([]);
   const [mergeTargets, setMergeTargets] = useState<Record<string, string>>({});
   const [newTask, setNewTask] = useState("");
+  const [newTaskDue, setNewTaskDue] = useState("");
+  const [dueFilter, setDueFilter] = useState<"now" | "overdue" | "soon">("now");
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [resolutionText, setResolutionText] = useState("");
 
@@ -50,8 +74,23 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
   async function handleQuickAddTask(e: React.FormEvent) {
     e.preventDefault();
     if (!newTask.trim()) return;
-    await api.addTask(newTask.trim());
+    await api.addTask(newTask.trim(), newTaskDue || undefined);
     setNewTask("");
+    setNewTaskDue("");
+    onVaultChanged();
+    await load();
+  }
+
+  async function handleSnoozeTask(task: TaskItem) {
+    const today = localTodayIso();
+    const base = task.due_date && task.due_date >= today ? task.due_date : today;
+    await api.updateTaskDueDate(task.id, addDaysIso(base, 1));
+    onVaultChanged();
+    await load();
+  }
+
+  async function handleSetTaskDue(taskId: string, dueDate: string) {
+    await api.updateTaskDueDate(taskId, dueDate || null);
     onVaultChanged();
     await load();
   }
@@ -84,8 +123,27 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
     );
   }
 
+  const today = localTodayIso();
+  const soonCutoff = addDaysIso(today, 3);
+  const openTasks = data.tasks.filter((t) => !t.completed);
+  const overdueTasks = openTasks.filter((t) => t.due_date && t.due_date < today);
+  const dueTodayTasks = openTasks.filter((t) => t.due_date === today);
+  const dueNowTasks = [...overdueTasks, ...dueTodayTasks].sort((a, b) =>
+    (a.due_date || "").localeCompare(b.due_date || "")
+  );
+  const soonTasks = openTasks
+    .filter((t) => t.due_date && t.due_date > today && t.due_date <= soonCutoff)
+    .sort((a, b) => (a.due_date || "").localeCompare(b.due_date || ""));
+
+  const visibleDueTiles =
+    dueFilter === "overdue"
+      ? overdueTasks
+      : dueFilter === "soon"
+        ? soonTasks
+        : dueNowTasks;
+
   const openQuestions = data.open_questions.filter((q) => !q.resolved);
-  const openTasksCount = data.tasks.filter((t) => !t.completed).length;
+  const openTasksCount = openTasks.length;
   const openWaitingCount = data.waiting_on.filter((w) => !w.resolved).length;
 
   return (
@@ -94,11 +152,134 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
         <div>
           <h1 className="page-title">Outstanding</h1>
           <p className="page-sub">
-            {data.inbox.length} incoming · {openTasksCount} tasks · {openWaitingCount} waiting ·{" "}
-            {openQuestions.length} open questions
+            {dueNowTasks.length} due now · {data.inbox.length} incoming · {openTasksCount} tasks ·{" "}
+            {openWaitingCount} waiting · {openQuestions.length} open questions
           </p>
         </div>
       </div>
+
+      {/* 0. Due Now Dashboard Tiles */}
+      <section className="section-block">
+        <div className="section-label">
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <CalendarClock size={14} />
+            Due Now Dashboard ({dueNowTasks.length})
+          </span>
+          <span>{today}</span>
+        </div>
+
+        <div className="due-summary-grid">
+          <button
+            className={`due-summary-tile ${dueFilter === "overdue" ? "active" : ""}`}
+            onClick={() => setDueFilter(dueFilter === "overdue" ? "now" : "overdue")}
+          >
+            <div className="due-summary-top">
+              <span className="stat-lbl">Overdue</span>
+              <span className="due-dot due-dot-overdue" />
+            </div>
+            <div className="stat-val">{overdueTasks.length}</div>
+          </button>
+
+          <button
+            className={`due-summary-tile ${dueFilter === "now" ? "active" : ""}`}
+            onClick={() => setDueFilter("now")}
+          >
+            <div className="due-summary-top">
+              <span className="stat-lbl">Due Today & Overdue</span>
+              <span className="due-dot due-dot-today" />
+            </div>
+            <div className="stat-val">{dueNowTasks.length}</div>
+          </button>
+
+          <button
+            className={`due-summary-tile ${dueFilter === "soon" ? "active" : ""}`}
+            onClick={() => setDueFilter("soon")}
+          >
+            <div className="due-summary-top">
+              <span className="stat-lbl">Next 3 Days</span>
+              <span className="due-dot due-dot-soon" />
+            </div>
+            <div className="stat-val">{soonTasks.length}</div>
+          </button>
+        </div>
+
+        {visibleDueTiles.length === 0 ? (
+          <div className="list-card">
+            <div className="empty-state">
+              {dueFilter === "soon"
+                ? "Nothing due in the next 3 days."
+                : "All clear — nothing overdue or due today. Add a due date to any task below."}
+            </div>
+          </div>
+        ) : (
+          <div className="due-tiles-grid">
+            {visibleDueTiles.map((t) => {
+              const isOverdue = Boolean(t.due_date && t.due_date < today);
+              const isToday = t.due_date === today;
+              const diff = t.due_date ? dayDiff(today, t.due_date) : 0;
+              const badgeLabel = isOverdue
+                ? `Overdue · ${Math.abs(diff)}d`
+                : isToday
+                  ? "Due Today"
+                  : `In ${diff}d · ${t.due_date}`;
+              const tileClass = isOverdue
+                ? "due-tile-overdue"
+                : isToday
+                  ? "due-tile-today"
+                  : "due-tile-soon";
+              const badgeClass = isOverdue
+                ? "due-badge-overdue"
+                : isToday
+                  ? "due-badge-today"
+                  : "due-badge-soon";
+
+              return (
+                <div key={t.id} className={`due-tile ${tileClass}`}>
+                  <div>
+                    <div className="due-tile-header">
+                      <span className={`due-badge ${badgeClass}`}>{badgeLabel}</span>
+                      <span className="row-meta">{t.due_date}</span>
+                    </div>
+                    <label
+                      className="row-main"
+                      style={{ cursor: "pointer", marginTop: 10 }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={t.completed}
+                        onChange={() => handleToggleTask(t.id)}
+                        style={{ marginTop: 4 }}
+                      />
+                      <span style={{ fontSize: 14.5, fontWeight: 500 }}>{t.text}</span>
+                    </label>
+                  </div>
+
+                  <div className="due-tile-footer">
+                    {t.note_id && t.note_title ? (
+                      <span
+                        className="row-meta"
+                        style={{ cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                        onClick={() => onOpenNote(t.note_id!)}
+                      >
+                        {t.note_title}
+                      </span>
+                    ) : (
+                      <span className="row-meta">Quick Task</span>
+                    )}
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => handleSnoozeTask(t)}
+                      title="Snooze due date by 1 day"
+                    >
+                      +1d
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* 1. Incoming Notes to Organize (with 1-click Merge) */}
       <section className="section-block">
@@ -189,6 +370,13 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
               value={newTask}
               onChange={(e) => setNewTask(e.target.value)}
             />
+            <input
+              type="date"
+              className="date-input-sm"
+              value={newTaskDue}
+              onChange={(e) => setNewTaskDue(e.target.value)}
+              title="Optional due date"
+            />
             {newTask.trim() && (
               <button type="submit" className="btn btn-sm btn-primary">
                 Add
@@ -225,7 +413,13 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                     )}
                   </div>
                 </label>
-                {t.due_date && <span className="pill">{t.due_date}</span>}
+                <input
+                  type="date"
+                  className="date-input-sm"
+                  value={t.due_date || ""}
+                  onChange={(e) => handleSetTaskDue(t.id, e.target.value)}
+                  title="Set due date"
+                />
               </div>
             ))
           )}

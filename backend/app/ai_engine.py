@@ -3,11 +3,30 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
 
 from .markdown_store import make_item_id, today_iso
+
+
+def _extract_inline_due_date(text: str) -> tuple[str, str | None]:
+    """Extract (due: YYYY-MM-DD), 'due today', 'by today', 'due tomorrow', or 'by YYYY-MM-DD'."""
+    m_iso = re.search(r"(?:\(due:\s*(\d{4}-\d{2}-\d{2})\)|\b(?:due|by)\s+(\d{4}-\d{2}-\d{2})\b)", text, flags=re.IGNORECASE)
+    if m_iso:
+        due = m_iso.group(1) or m_iso.group(2)
+        cleaned = re.sub(r"\s*\(due:\s*\d{4}-\d{2}-\d{2}\)", "", text, flags=re.IGNORECASE).strip()
+        return cleaned, due
+
+    today = datetime.now()
+    if re.search(r"\b(?:due|by)\s+today\b|\btoday\b", text, flags=re.IGNORECASE):
+        return text.strip(), today.strftime("%Y-%m-%d")
+    if re.search(r"\b(?:due|by)\s+tomorrow\b", text, flags=re.IGNORECASE):
+        return text.strip(), (today + timedelta(days=1)).strftime("%Y-%m-%d")
+    if re.search(r"\boverdue\b|\b(?:due|by)\s+yesterday\b", text, flags=re.IGNORECASE):
+        return text.strip(), (today - timedelta(days=1)).strftime("%Y-%m-%d")
+    return text.strip(), None
 
 STOPWORDS = {
     "the", "and", "for", "that", "this", "with", "from", "have", "were", "been",
@@ -141,16 +160,16 @@ def _offline_organize(
         )
         if checkbox_match:
             completed = checkbox_match.group(1).lower() == "x"
-            t_text = checkbox_match.group(2).strip()
+            t_text, due_date = _extract_inline_due_date(checkbox_match.group(2).strip())
             if t_text.lower() not in seen_tasks:
                 seen_tasks.add(t_text.lower())
-                tasks.append({"text": t_text, "completed": completed, "due_date": None})
+                tasks.append({"text": t_text, "completed": completed, "due_date": due_date})
             continue
         if todo_match:
-            t_text = todo_match.group(1).strip()
+            t_text, due_date = _extract_inline_due_date(todo_match.group(1).strip())
             if t_text.lower() not in seen_tasks and len(t_text) > 3:
                 seen_tasks.add(t_text.lower())
-                tasks.append({"text": t_text, "completed": False, "due_date": None})
+                tasks.append({"text": t_text, "completed": False, "due_date": due_date})
             continue
 
         # Open Question detection

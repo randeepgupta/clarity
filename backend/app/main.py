@@ -36,6 +36,7 @@ from .models import (
     RawMarkdownUpdate,
     ResolveQuestionRequest,
     SettingsUpdate,
+    UpdateTaskRequest,
 )
 
 
@@ -181,6 +182,13 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
     @app.post("/api/tasks/{task_id}/toggle")
     async def toggle_task(task_id: str) -> dict[str, Any]:
         res = db.toggle_task(task_id)
+        if not res:
+            raise HTTPException(status_code=404, detail="Task not found.")
+        return res
+
+    @app.patch("/api/tasks/{task_id}")
+    async def update_task(task_id: str, req: UpdateTaskRequest) -> dict[str, Any]:
+        res = db.update_task_due_date(task_id, req.due_date)
         if not res:
             raise HTTPException(status_code=404, detail="Task not found.")
         return res

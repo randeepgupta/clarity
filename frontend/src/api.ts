@@ -95,6 +95,14 @@ export const api = {
     return req(`/api/tasks/${encodeURIComponent(id)}/toggle`, { method: "POST" });
   },
 
+  updateTaskDueDate(id: string, due_date: string | null): Promise<{ id: string; due_date: string | null }> {
+    return req(`/api/tasks/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ due_date }),
+    });
+  },
+
   toggleWaiting(id: string): Promise<{ id: string; resolved: boolean }> {
     return req(`/api/waiting/${encodeURIComponent(id)}/toggle`, { method: "POST" });
   },
