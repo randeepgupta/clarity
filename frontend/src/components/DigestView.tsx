@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, Copy, Sparkles } from "lucide-react";
 import { api } from "../api";
 import type { DigestData, PrepBriefData } from "../types";
+import { formatDateMDY } from "../utils/dateFormat";
 import { MarkdownView } from "./MarkdownView";
 
 interface Props {
@@ -132,7 +133,7 @@ export function DigestView({ refreshKey, onOpenNote }: Props) {
                       className="citation-chip"
                       onClick={() => onOpenNote(s.note_id)}
                     >
-                      {s.title} · {s.date}
+                      {s.title} · {formatDateMDY(s.date)}
                     </button>
                   ))}
                 </div>

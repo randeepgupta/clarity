@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { Category, NoteSummary } from "../types";
+import { formatDateMDY } from "../utils/dateFormat";
 import { stripMarkdown } from "./MarkdownView";
 
 const CATEGORIES: Category[] = [
@@ -79,7 +80,7 @@ export function CatalogView({ refreshKey, onOpenNote }: Props) {
             >
               <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "baseline" }}>
                 <span className="row-title">{n.title}</span>
-                <span className="row-meta">{n.date}</span>
+                <span className="row-meta">{formatDateMDY(n.date)}</span>
               </div>
               {n.summary && (
                 <div className="row-meta" style={{ color: "var(--ink-muted)" }}>

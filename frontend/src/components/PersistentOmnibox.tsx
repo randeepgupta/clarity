@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Paperclip, Search, Sparkles, X } from "lucide-react";
 import { api } from "../api";
 import type { AskResponse, NoteDetail } from "../types";
+import { formatDateMDY } from "../utils/dateFormat";
 import { MarkdownView } from "./MarkdownView";
 
 interface Props {
@@ -168,7 +169,7 @@ export function PersistentOmnibox({
                       >
                         <span>[{idx + 1}]</span>
                         <span>{c.title}</span>
-                        <span style={{ color: "var(--ink-faint)" }}>{c.date}</span>
+                        <span style={{ color: "var(--ink-faint)" }}>{formatDateMDY(c.date)}</span>
                       </button>
                     ))}
                   </div>

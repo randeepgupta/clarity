@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { CalendarClock, Check, GitMerge, Plus, X } from "lucide-react";
 import { api } from "../api";
 import type { NoteSummary, OutstandingData, TaskItem } from "../types";
+import { formatDateMDY } from "../utils/dateFormat";
+import { DateInputMDY } from "./DateInputMDY";
 import { stripMarkdown } from "./MarkdownView";
 
 function localTodayIso(): string {
@@ -171,7 +173,7 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
             <CalendarClock size={14} />
             Due Now Dashboard ({dueNowTasks.length})
           </span>
-          <span>{today}</span>
+          <span>{formatDateMDY(today)}</span>
         </div>
 
         <div className="due-summary-grid">
@@ -227,7 +229,7 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                 ? `Overdue · ${Math.abs(diff)}d`
                 : isToday
                   ? "Due Today"
-                  : `In ${diff}d · ${t.due_date}`;
+                  : `In ${diff}d · ${formatDateMDY(t.due_date)}`;
               const tileClass = isOverdue
                 ? "due-tile-overdue"
                 : isToday
@@ -244,7 +246,7 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                   <div>
                     <div className="due-tile-header">
                       <span className={`due-badge ${badgeClass}`}>{badgeLabel}</span>
-                      <span className="row-meta">{t.due_date}</span>
+                      <span className="row-meta">{formatDateMDY(t.due_date)}</span>
                     </div>
                     <label
                       className="row-main"
@@ -307,7 +309,7 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                         {item.title}
                       </span>
                       <div className="row-meta" style={{ marginTop: 3 }}>
-                        <span>{item.date}</span>
+                        <span>{formatDateMDY(item.date)}</span>
                         <span className="pill">{item.category}</span>
                         {item.sources.map((s) => (
                           <span key={s} className="pill">
@@ -331,7 +333,7 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                             {mergeCandidates.map((c) => (
                               <option key={c.id} value={c.id}>
                                 {c.id === item.suggested_merge_id ? "★ " : ""}
-                                {c.title} ({c.date})
+                                {c.title} ({formatDateMDY(c.date)})
                               </option>
                             ))}
                           </select>
@@ -376,12 +378,10 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
               value={newTask}
               onChange={(e) => setNewTask(e.target.value)}
             />
-            <input
-              type="date"
-              className="date-input-sm"
+            <DateInputMDY
               value={newTaskDue}
-              onChange={(e) => setNewTaskDue(e.target.value)}
-              title="Optional due date"
+              onChange={(iso) => setNewTaskDue(iso)}
+              title="Optional due date (MM/DD/YYYY)"
             />
             {newTask.trim() && (
               <button type="submit" className="btn btn-sm btn-primary">
@@ -420,12 +420,10 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                   </div>
                 </label>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <input
-                    type="date"
-                    className="date-input-sm"
+                  <DateInputMDY
                     value={t.due_date || ""}
-                    onChange={(e) => handleSetTaskDue(t.id, e.target.value)}
-                    title="Set due date"
+                    onChange={(iso) => handleSetTaskDue(t.id, iso)}
+                    title="Set due date (MM/DD/YYYY)"
                   />
                   <button
                     className="btn btn-sm btn-ghost"

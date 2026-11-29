@@ -746,6 +746,43 @@ select {
   background: var(--bg);
 }
 
+.mdy-date-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 2px 6px 2px 8px;
+  gap: 4px;
+}
+
+.mdy-date-text {
+  border: none;
+  outline: none;
+  background: transparent;
+  width: 78px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.mdy-date-text::placeholder {
+  color: var(--ink-faint);
+}
+
+.mdy-cal-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-faint);
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.mdy-cal-btn:hover {
+  color: var(--ink);
+}
+
 .prose-box {
   border: 1px solid var(--border);
   border-radius: var(--radius);

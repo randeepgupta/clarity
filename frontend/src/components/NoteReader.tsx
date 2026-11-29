@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, Copy, Pencil, Save, Sparkles, Trash2, X } from "lucide-react";
 import { api } from "../api";
 import type { NoteDetail } from "../types";
+import { formatDateMDY } from "../utils/dateFormat";
 import { MarkdownView } from "./MarkdownView";
 
 export type ReaderTab = "clarity" | "gemini" | "granola" | "supernote" | "raw";
@@ -173,7 +174,7 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
             </div>
             {note && (
               <div className="row-meta" style={{ marginTop: 4 }}>
-                <span>{note.date}</span>
+                <span>{formatDateMDY(note.date)}</span>
                 <span className="pill">{note.category}</span>
                 {note.sources.map((s) => (
                   <span key={s} className="pill">
