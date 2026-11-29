@@ -5,6 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$ROOT_DIR/backend"
 FRONTEND_DIR="$ROOT_DIR/frontend"
 VENV_DIR="$BACKEND_DIR/.venv"
+MODE="${1:-dev}"
 
 export CLARITY_VAULT_PATH="${CLARITY_VAULT_PATH:-$HOME/ClarityVault}"
 mkdir -p "$CLARITY_VAULT_PATH"
@@ -40,12 +41,29 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# 3. Start FastAPI backend
+if [ "$MODE" = "--prod" ]; then
+  if [ ! -f "$FRONTEND_DIR/dist/index.html" ]; then
+    echo "Building frontend bundle..."
+    (cd "$FRONTEND_DIR" && npm run build)
+  fi
+  echo "Starting Clarity (single-server mode) on http://127.0.0.1:8765 ..."
+  (cd "$BACKEND_DIR" && uvicorn app.main:app --host 127.0.0.1 --port 8765) &
+  BACKEND_PID=$!
+  sleep 2
+  if command -v open >/dev/null 2>&1; then
+    open "http://127.0.0.1:8765" >/dev/null 2>&1 || true
+  fi
+  echo "Clarity is running at http://127.0.0.1:8765 (Ctrl+C to stop)"
+  wait
+  exit 0
+fi
+
+# 3. Start FastAPI backend (dev mode)
 echo "Starting Clarity API on http://127.0.0.1:8765 ..."
 (cd "$BACKEND_DIR" && uvicorn app.main:app --host 127.0.0.1 --port 8765) &
 BACKEND_PID=$!
 
-# 4. Start Vite frontend
+# 4. Start Vite frontend (dev mode)
 echo "Starting Clarity UI on http://localhost:5173 ..."
 (cd "$FRONTEND_DIR" && npm run dev -- --host 127.0.0.1 --port 5173) &
 FRONTEND_PID=$!

@@ -4,13 +4,49 @@ A local-first, radically minimalist personal knowledge hub for macOS.
 
 Clarity stores every note as a plain, Obsidian-compatible Markdown file with YAML frontmatter in `~/ClarityVault/`, indexed locally with SQLite FTS5. It works **100% offline by default**, with optional toggles for the **Gemini API** or **local Ollama**.
 
-## Quick Start
+---
+
+## Install & Run (macOS)
+
+### Prerequisites
+- **macOS**
+- **Python 3.10+** (`python3 --version`)
+- **Node.js 18+** & **npm** (`node --version`)
+- **Git** (`git --version`)
+
+### Option 1: 1-Command Installer (Recommended)
+
+Run this in Terminal to clone Clarity into `~/Clarity`, install all Python/Node dependencies, build the UI, create `~/ClarityVault/`, install the `clarity` CLI command, and add `~/Applications/Clarity.app` for Spotlight:
 
 ```bash
-./start.sh
+curl -fsSL https://raw.githubusercontent.com/randeepgupta/clarity/main/install.sh | bash
 ```
 
-`./start.sh` automatically sets up the Python virtual environment, installs backend & frontend dependencies on first run, launches FastAPI (`127.0.0.1:8765`) and Vite (`localhost:5173`), and opens Clarity in your browser.
+Then start Clarity from anywhere:
+
+```bash
+source ~/.zshrc   # first time only
+clarity --prod    # lightweight single-server mode (http://127.0.0.1:8765)
+```
+
+Or open **Clarity** directly from Spotlight (`⌘ Space` → `Clarity`).
+
+### Option 2: Clone & Run Locally
+
+```bash
+git clone https://github.com/randeepgupta/clarity.git
+cd clarity
+./install.sh      # sets up venv, installs deps, builds UI, adds 'clarity' CLI + Clarity.app
+```
+
+Or skip the installer and launch straight away with `./start.sh`:
+
+```bash
+./start.sh        # dev mode: FastAPI (127.0.0.1:8765) + Vite HMR (localhost:5173)
+./start.sh --prod # production mode: single FastAPI server (127.0.0.1:8765)
+```
+
+Press `Ctrl+C` in Terminal to stop Clarity cleanly.
 
 ---
 
@@ -48,7 +84,7 @@ On startup, Clarity automatically scans `~/Library/CloudStorage/GoogleDrive-*/My
 4. Switch to the **Gemini Summaries** or **Supernote** tab in the paperclip modal and click **Sync Meet Recordings Now** or **Sync Supernote Folder Now**.
    - Files are hashed and deduplicated automatically, so clicking Sync again only imports new or modified files.
 
-> **macOS Permissions Tip:** If macOS blocks terminal/Python from reading `~/Library/CloudStorage`, grant **Full Disk Access** (or Files & Folders access) to your terminal app (Terminal / iTerm / Warp) in **System Settings → Privacy & Security → Full Disk Access**, then restart `./start.sh`.
+> **macOS Permissions Tip:** If macOS blocks terminal/Python from reading `~/Library/CloudStorage`, grant **Full Disk Access** (or Files & Folders access) to your terminal app (Terminal / iTerm / Warp) in **System Settings → Privacy & Security → Full Disk Access**, then restart Clarity.
 
 ---
 
@@ -64,12 +100,12 @@ Clarity works **offline by default** using SQLite FTS5 + heuristic extraction. I
    - Paste your key into **Gemini API Key** (e.g., `AIza...`).
    - Optionally change **Gemini Model** (defaults to `gemini-2.5-flash`).
    - Click **Save Settings**.
-3. **Or via Environment Variables** before running `./start.sh`:
+3. **Or via Environment Variables** before running Clarity:
    ```bash
    export CLARITY_AI_PROVIDER=gemini
    export GEMINI_API_KEY="AIza..."
    export CLARITY_GEMINI_MODEL="gemini-2.5-flash"
-   ./start.sh
+   clarity --prod
    ```
 
 ### Option B: Local Ollama (100% Private Local LLM)
@@ -88,7 +124,7 @@ Clarity works **offline by default** using SQLite FTS5 + heuristic extraction. I
    export CLARITY_AI_PROVIDER=ollama
    export CLARITY_OLLAMA_URL="http://localhost:11434"
    export CLARITY_OLLAMA_MODEL="llama3.2"
-   ./start.sh
+   clarity --prod
    ```
 
 ---
