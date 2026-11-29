@@ -247,6 +247,32 @@ Written directly inside Obsidian with [[Wikilinks]] and a callout.
     ask = client.post("/api/ask", json={"query": "Wikilinks callout"}, headers=headers).json()
     assert any(c["note_id"] == "2026-11-29-obsidian-strategy" for c in ask["citations"])
 
+    # Edit source content with a new task & question, then Re-organize -> preserves completed task + Obsidian YAML/sections
+    client.patch(
+        "/api/notes/2026-11-29-obsidian-strategy",
+        json={
+            "granola_content": (
+                "Follow-up discussion on architecture.\n"
+                "- [ ] Ship benchmark dashboard due today\n"
+                "Waiting on Devon: Approve final API contract\n"
+                "Should we cache FTS5 snippets?"
+            )
+        },
+        headers=headers,
+    )
+    reorg = client.post("/api/notes/2026-11-29-obsidian-strategy/reorganize", headers=headers)
+    assert reorg.status_code == 200
+    reorg_note = reorg.json()
+    task_texts = {t["text"]: t for t in reorg_note["tasks"]}
+    assert "Verify atomic writes" in task_texts and task_texts["Verify atomic writes"]["completed"] is True
+    assert "Ship benchmark dashboard due today" in task_texts and task_texts["Ship benchmark dashboard due today"]["due_date"] is not None
+    assert any(w["owner"] == "Devon" for w in reorg_note["waiting_on"])
+    assert any("cache FTS5 snippets" in q["question"] for q in reorg_note["open_questions"])
+    # Custom Obsidian YAML & sections still intact after Re-organize
+    meta_reorg, body_reorg = parse_frontmatter(note_path.read_text(encoding="utf-8"))
+    assert meta_reorg["project"] == "ClarityCore"
+    assert "## Personal Reflections" in body_reorg
+
 
 def test_api_security_and_settings_redaction(tmp_path: Path) -> None:
     client, headers, cfg = _auth_client(tmp_path)

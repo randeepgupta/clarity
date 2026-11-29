@@ -125,6 +125,10 @@ export const api = {
     return req(`/api/notes/${encodeURIComponent(id)}/organize`, { method: "POST" });
   },
 
+  reorganizeNote(id: string): Promise<NoteDetail> {
+    return req(`/api/notes/${encodeURIComponent(id)}/reorganize`, { method: "POST" });
+  },
+
   mergeNotes(source_note_id: string, target_note_id: string): Promise<NoteDetail> {
     return req("/api/notes/merge", {
       method: "POST",

@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .ai_engine import (
     merge_two_notes,
+    organize_note_content,
     synthesize_ask_clarity,
     synthesize_meeting_prep_brief,
     synthesize_weekly_digest,
@@ -28,7 +29,7 @@ from .importers import (
     import_supernote_file,
     sync_folder,
 )
-from .markdown_store import MarkdownVaultStore
+from .markdown_store import MarkdownVaultStore, make_item_id
 from .models import (
     AskRequest,
     AskResponse,
@@ -230,6 +231,91 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
         if not note:
             raise HTTPException(status_code=404, detail="Note not found.")
         note["status"] = "organized"
+        saved = store.save_note(note, Path(note["file_path"]))
+        db.upsert_note(saved)
+        return db.get_note(saved["id"]) or saved
+
+    @app.post("/api/notes/{note_id}/reorganize")
+    async def reorganize_note(note_id: str) -> dict[str, Any]:
+        note = db.get_note(note_id)
+        if not note:
+            raise HTTPException(status_code=404, detail="Note not found.")
+
+        combined = "\n\n".join(
+            part.strip()
+            for part in (
+                note.get("gemini_content") or "",
+                note.get("granola_content") or "",
+                note.get("supernote_content") or "",
+                note.get("notes") or "",
+            )
+            if part and part.strip()
+        )
+        if not combined:
+            combined = (note.get("clarity_summary") or note.get("title") or "").strip()
+
+        settings = app_cfg.load_settings()
+        primary_source = (note.get("sources") or ["manual"])[0]
+        organized = await organize_note_content(
+            combined,
+            settings=settings,
+            source=primary_source,
+            title_hint=note.get("title") or None,
+            category_hint=None,
+        )
+
+        note["clarity_summary"] = organized["clarity_summary"]
+        note["category"] = organized["category"]
+        note["tags"] = sorted(set((note.get("tags") or []) + (organized.get("tags") or [])))[:8]
+        note["attendees"] = sorted(set((note.get("attendees") or []) + (organized.get("attendees") or [])))[:12]
+
+        # Merge newly extracted tasks without losing existing completed state or due dates
+        existing_tasks = {t["text"].strip().lower(): t for t in (note.get("tasks") or [])}
+        for t in organized.get("tasks") or []:
+            k = t["text"].strip().lower()
+            if k not in existing_tasks:
+                existing_tasks[k] = {
+                    "id": make_item_id(note_id, "task", t["text"]),
+                    "note_id": note_id,
+                    "text": t["text"].strip(),
+                    "completed": bool(t.get("completed", False)),
+                    "due_date": t.get("due_date"),
+                }
+            elif not existing_tasks[k].get("due_date") and t.get("due_date"):
+                existing_tasks[k]["due_date"] = t["due_date"]
+        note["tasks"] = list(existing_tasks.values())
+
+        # Merge waiting_on without losing resolved state
+        existing_wait = {
+            f"{w.get('owner', 'Someone').strip().lower()}:{w['text'].strip().lower()}": w
+            for w in (note.get("waiting_on") or [])
+        }
+        for w in organized.get("waiting_on") or []:
+            k = f"{w.get('owner', 'Someone').strip().lower()}:{w['text'].strip().lower()}"
+            if k not in existing_wait:
+                existing_wait[k] = {
+                    "id": make_item_id(note_id, "wait", k),
+                    "note_id": note_id,
+                    "owner": w.get("owner") or "Someone",
+                    "text": w["text"].strip(),
+                    "resolved": False,
+                }
+        note["waiting_on"] = list(existing_wait.values())
+
+        # Merge open_questions without losing resolved state or resolution text
+        existing_qs = {q["question"].strip().lower(): q for q in (note.get("open_questions") or [])}
+        for q in organized.get("open_questions") or []:
+            k = q["question"].strip().lower()
+            if k not in existing_qs:
+                existing_qs[k] = {
+                    "id": make_item_id(note_id, "q", q["question"]),
+                    "note_id": note_id,
+                    "question": q["question"].strip(),
+                    "resolved": False,
+                    "resolution": "",
+                }
+        note["open_questions"] = list(existing_qs.values())
+
         saved = store.save_note(note, Path(note["file_path"]))
         db.upsert_note(saved)
         return db.get_note(saved["id"]) or saved

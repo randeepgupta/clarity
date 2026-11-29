@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Pencil, Save, Trash2, X } from "lucide-react";
+import { Check, Copy, Pencil, Save, Sparkles, Trash2, X } from "lucide-react";
 import { api } from "../api";
 import type { NoteDetail } from "../types";
 import { MarkdownView } from "./MarkdownView";
@@ -29,6 +29,7 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
   const [editingGranola, setEditingGranola] = useState(false);
   const [editingSupernote, setEditingSupernote] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [reorganizing, setReorganizing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -130,6 +131,19 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
     }
   }
 
+  async function handleReorganize() {
+    if (!note || reorganizing) return;
+    setReorganizing(true);
+    try {
+      const updated = await api.reorganizeNote(note.id);
+      syncDrafts(updated);
+      setTab("clarity");
+      onChanged();
+    } finally {
+      setReorganizing(false);
+    }
+  }
+
   async function handleDelete() {
     if (!note) return;
     if (!window.confirm(`Delete "${note.title}" from ~/ClarityVault?`)) return;
@@ -169,7 +183,18 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
               </div>
             )}
           </div>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            {note && (
+              <button
+                className="btn btn-sm"
+                disabled={reorganizing}
+                onClick={handleReorganize}
+                title="Re-run Clarity engine on updated sources to refresh summary, tasks, waiting-on, and questions"
+              >
+                <Sparkles size={13} />
+                {reorganizing ? "Re-organizing..." : "Re-organize"}
+              </button>
+            )}
             {note && (
               <button className="btn btn-sm btn-ghost" onClick={handleDelete} title="Delete note">
                 <Trash2 size={15} />
