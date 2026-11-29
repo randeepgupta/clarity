@@ -4,10 +4,12 @@ import io
 import zipfile
 from pathlib import Path
 
+import yaml
 from fastapi.testclient import TestClient
 
 from app.config import ClarityConfig
 from app.main import create_app
+from app.markdown_store import parse_frontmatter
 
 
 def _make_minimal_docx(paragraphs: list[str]) -> bytes:
@@ -23,10 +25,16 @@ def _make_minimal_docx(paragraphs: list[str]) -> bytes:
     return buf.getvalue()
 
 
-def test_full_clarity_flow(tmp_path: Path) -> None:
+def _auth_client(tmp_path: Path) -> tuple[TestClient, dict[str, str], ClarityConfig]:
     cfg = ClarityConfig(vault_path=tmp_path / "ClarityVault")
     app = create_app(cfg)
     client = TestClient(app)
+    token = client.get("/api/session").json()["token"]
+    return client, {"X-Clarity-Token": token}, cfg
+
+
+def test_full_clarity_flow(tmp_path: Path) -> None:
+    client, headers, _ = _auth_client(tmp_path)
 
     # 1. Health check
     r = client.get("/api/health")
@@ -47,7 +55,7 @@ def test_full_clarity_flow(tmp_path: Path) -> None:
         "source": "granola",
         "status": "inbox",
     }
-    r = client.post("/api/dump", json=dump_payload)
+    r = client.post("/api/dump", json=dump_payload, headers=headers)
     assert r.status_code == 200
     note1 = r.json()
     assert note1["category"] == "Meeting"
@@ -65,10 +73,12 @@ def test_full_clarity_flow(tmp_path: Path) -> None:
     r = client.post(
         "/api/import/gemini",
         files=[("files", ("Q4 Architecture Sync.docx", docx_bytes, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))],
+        headers=headers,
     )
     assert r.status_code == 200
     imp = r.json()
     assert imp["imported"] == 1
+    assert imp["items"][0]["searchable_level"] == "full_text"
     note2_id = imp["note_ids"][0]
 
     # 4. Outstanding shows inbox + suggested merge, tasks, waiting_on, open_questions
@@ -81,7 +91,7 @@ def test_full_clarity_flow(tmp_path: Path) -> None:
     assert len(out["open_questions"]) == 1
 
     # 5. 1-click Merge note2 (Gemini) into note1 (Granola)
-    r = client.post("/api/notes/merge", json={"source_note_id": note2_id, "target_note_id": note1["id"]})
+    r = client.post("/api/notes/merge", json={"source_note_id": note2_id, "target_note_id": note1["id"]}, headers=headers)
     assert r.status_code == 200
     merged = r.json()
     assert "gemini" in merged["sources"]
@@ -91,15 +101,15 @@ def test_full_clarity_flow(tmp_path: Path) -> None:
     assert merged["status"] == "organized"
 
     # 6. Inline quick-add task + toggle + resolve question
-    r = client.post("/api/tasks", json={"text": "Review release checklist"})
+    r = client.post("/api/tasks", json={"text": "Review release checklist"}, headers=headers)
     assert r.status_code == 200
     task_id = r.json()["id"]
-    r = client.post(f"/api/tasks/{task_id}/toggle")
+    r = client.post(f"/api/tasks/{task_id}/toggle", headers=headers)
     assert r.status_code == 200
     assert r.json()["completed"] is True
 
     q_id = merged["open_questions"][0]["id"]
-    r = client.post(f"/api/questions/{q_id}/resolve", json={"resolution": "Yes, target v2.1"})
+    r = client.post(f"/api/questions/{q_id}/resolve", json={"resolution": "Yes, target v2.1"}, headers=headers)
     assert r.status_code == 200
     assert r.json()["resolved"] is True
 
@@ -109,32 +119,33 @@ def test_full_clarity_flow(tmp_path: Path) -> None:
         "g1,Product Weekly,2026-11-28,Discussed minimalist UI and onboarding.,Alice;Bob\n"
         "g2,Design Critique,2026-11-27,Reviewed omnibox spacing.,Carol\n"
     ).encode("utf-8")
-    r1 = client.post("/api/import/granola/csv", files={"file": ("granola.csv", csv_data, "text/csv")})
+    r1 = client.post("/api/import/granola/csv", files={"file": ("granola.csv", csv_data, "text/csv")}, headers=headers)
     assert r1.status_code == 200
     assert r1.json()["imported"] == 2
     assert r1.json()["skipped_duplicates"] == 0
 
-    # Re-importing the exact same CSV skips all duplicates
-    r2 = client.post("/api/import/granola/csv", files={"file": ("granola.csv", csv_data, "text/csv")})
+    r2 = client.post("/api/import/granola/csv", files={"file": ("granola.csv", csv_data, "text/csv")}, headers=headers)
     assert r2.status_code == 200
     assert r2.json()["imported"] == 0
     assert r2.json()["skipped_duplicates"] == 2
 
-    # 8. Supernote upload (.note binary + .txt)
-    fake_note = b"SN_FILE_VER_20230015<PAGE1:0001>\"label\":\"System Diagram Sketch\""
+    # 8. Supernote upload (.note binary with embedded label)
+    fake_note = b'SN_FILE_VER_20230015<PAGE1:0001>"label":"System Diagram Sketch"'
     r = client.post(
         "/api/import/supernote",
         files=[("files", ("Whiteboard_Sketch.note", fake_note, "application/octet-stream"))],
+        headers=headers,
     )
     assert r.status_code == 200
     assert r.json()["imported"] == 1
+    assert r.json()["items"][0]["searchable_level"] == "partial_text"
     sn_id = r.json()["note_ids"][0]
     sn_detail = client.get(f"/api/notes/{sn_id}").json()
     assert sn_detail["category"] == "Supernote"
     assert "System Diagram Sketch" in sn_detail["supernote_content"]
 
     # 9. Ask Clarity (FTS5 search)
-    r = client.post("/api/ask", json={"query": "SQLite FTS5"})
+    r = client.post("/api/ask", json={"query": "SQLite FTS5"}, headers=headers)
     assert r.status_code == 200
     ask = r.json()
     assert len(ask["citations"]) >= 1
@@ -145,6 +156,163 @@ def test_full_clarity_flow(tmp_path: Path) -> None:
     assert r.status_code == 200
     assert r.json()["stats"]["notes_count"] >= 3
 
-    r = client.post("/api/digest/prep-brief", json={"topic": "Architecture"})
+    r = client.post("/api/digest/prep-brief", json={"topic": "Architecture"}, headers=headers)
     assert r.status_code == 200
     assert "Architecture" in r.json()["brief_markdown"]
+
+
+def test_obsidian_round_trip_preserves_custom_yaml_and_sections(tmp_path: Path) -> None:
+    """Editing a note in Obsidian (custom YAML properties + user-authored sections) must survive Clarity writes."""
+    client, headers, cfg = _auth_client(tmp_path)
+
+    obsidian_note = """---
+id: 2026-11-29-obsidian-strategy
+title: Obsidian Strategy Note
+date: '2026-11-29'
+category: Architecture
+status: organized
+sources:
+- manual
+tags:
+- strategy
+aliases:
+- Strategy Doc
+- Q4 Plan
+cssclasses:
+- wide-page
+project: ClarityCore
+priority_score: 9
+review:
+  owner: randeep
+  quarter: Q4
+---
+
+# Obsidian Strategy Note
+
+## Clarity Summary
+Core local-first architecture notes.
+
+## My Tasks
+- [ ] Verify atomic writes
+
+## Open Questions
+- [ ] Should we support custom Dataview fields?
+
+## Personal Reflections
+Written directly inside Obsidian with [[Wikilinks]] and a callout.
+
+## Related Links
+- [[2026-11-28-product-weekly]]
+- https://obsidian.md
+"""
+    note_path = cfg.notes_dir / "2026-11-29-obsidian-strategy.md"
+    note_path.write_text(obsidian_note, encoding="utf-8")
+
+    # Sync vault so Clarity picks up the Obsidian-edited file
+    r = client.post("/api/vault/reindex", headers=headers)
+    assert r.status_code == 200
+    assert r.json()["indexed_notes"] == 1
+
+    note = client.get("/api/notes/2026-11-29-obsidian-strategy").json()
+    task_id = note["tasks"][0]["id"]
+    q_id = note["open_questions"][0]["id"]
+
+    # Routine Clarity actions that rewrite the note on disk
+    assert client.post(f"/api/tasks/{task_id}/toggle", headers=headers).status_code == 200
+    assert client.patch(f"/api/tasks/{task_id}", json={"due_date": "2026-12-01"}, headers=headers).status_code == 200
+    assert client.post(f"/api/questions/{q_id}/resolve", json={"resolution": "Yes, preserve all YAML"}, headers=headers).status_code == 200
+
+    # Verify the rewritten file on disk preserved EVERY custom YAML property and custom section
+    raw_after = note_path.read_text(encoding="utf-8")
+    meta_after, body_after = parse_frontmatter(raw_after)
+    assert meta_after["aliases"] == ["Strategy Doc", "Q4 Plan"]
+    assert meta_after["cssclasses"] == ["wide-page"]
+    assert meta_after["project"] == "ClarityCore"
+    assert meta_after["priority_score"] == 9
+    assert meta_after["review"] == {"owner": "randeep", "quarter": "Q4"}
+    assert "## Personal Reflections\nWritten directly inside Obsidian with [[Wikilinks]] and a callout." in body_after
+    assert "## Related Links\n- [[2026-11-28-product-weekly]]\n- https://obsidian.md" in body_after
+    assert "- [x] Verify atomic writes (due: 2026-12-01)" in body_after
+    assert "-> Resolved: Yes, preserve all YAML" in body_after
+
+    # Verify custom Obsidian section is also searchable in SQLite FTS5
+    ask = client.post("/api/ask", json={"query": "Wikilinks callout"}, headers=headers).json()
+    assert any(c["note_id"] == "2026-11-29-obsidian-strategy" for c in ask["citations"])
+
+
+def test_api_security_and_settings_redaction(tmp_path: Path) -> None:
+    client, headers, cfg = _auth_client(tmp_path)
+
+    # 1. Write endpoints reject requests missing or with wrong X-Clarity-Token
+    assert client.post("/api/dump", json={"content": "Unauthorized note"}).status_code == 403
+    assert client.post("/api/dump", json={"content": "Wrong token"}, headers={"X-Clarity-Token": "bad"}).status_code == 403
+    assert client.put("/api/settings", json={"ai_provider": "gemini"}).status_code == 403
+
+    # 2. CORS allows Clarity local origin and blocks arbitrary external origins
+    ok_cors = client.options(
+        "/api/health",
+        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET"},
+    )
+    assert ok_cors.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+    bad_cors = client.options(
+        "/api/health",
+        headers={"Origin": "https://evil.example.com", "Access-Control-Request-Method": "GET"},
+    )
+    assert "access-control-allow-origin" not in bad_cors.headers
+
+    # 3. Settings never returns the full Gemini API key
+    secret_key = "AIzaSySuperSecretKeyValue1234567890"
+    r = client.put(
+        "/api/settings",
+        json={"ai_provider": "gemini", "gemini_api_key": secret_key},
+        headers=headers,
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert "gemini_api_key" not in body
+    assert body["gemini_api_key_configured"] is True
+    assert secret_key not in str(body)
+
+    get_body = client.get("/api/settings").json()
+    assert "gemini_api_key" not in get_body
+    assert get_body["gemini_api_key_configured"] is True
+    assert secret_key not in str(get_body)
+
+    # Confirm the full key IS still persisted server-side in settings.json
+    assert cfg.load_settings()["gemini_api_key"] == secret_key
+
+
+def test_supernote_searchability_and_recognized_text(tmp_path: Path) -> None:
+    client, headers, _ = _auth_client(tmp_path)
+
+    # Upload a handwritten Supernote PNG (no OCR text yet)
+    fake_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    r = client.post(
+        "/api/import/supernote",
+        files=[("files", ("Architecture_Sketch.png", fake_png, "image/png"))],
+        headers=headers,
+    )
+    assert r.status_code == 200
+    res = r.json()
+    assert res["imported"] == 1
+    assert res["items"][0]["searchable_level"] == "metadata_only"
+    assert "not searchable" in res["items"][0]["detail"].lower()
+
+    note_id = res["note_ids"][0]
+
+    # Handwriting keyword is not searchable yet
+    before = client.post("/api/ask", json={"query": "quantumflux"}, headers=headers).json()
+    assert not any(c["note_id"] == note_id for c in before["citations"])
+
+    # User adds recognized text via the Supernote editor endpoint
+    upd = client.put(
+        f"/api/notes/{note_id}/supernote",
+        json={"supernote_content": "Handwritten whiteboard notes about quantumflux caching layer."},
+        headers=headers,
+    )
+    assert upd.status_code == 200
+
+    # Now it is immediately searchable in FTS5!
+    after = client.post("/api/ask", json={"query": "quantumflux"}, headers=headers).json()
+    assert any(c["note_id"] == note_id for c in after["citations"])

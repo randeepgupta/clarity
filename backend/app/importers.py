@@ -74,20 +74,19 @@ def extract_pdf_text(data: bytes) -> str:
         return ""
 
 
-def parse_supernote_binary(data: bytes, filename: str) -> str:
-    """Parse Supernote .note binary header and any embedded recognition text."""
+def parse_supernote_binary(data: bytes, filename: str) -> tuple[str, bool]:
+    """Parse Supernote .note binary header and any embedded recognition text.
+    Returns (markdown_content, has_recognition_text)."""
     header_info: list[str] = []
     head = data[:256]
     ver_match = re.search(rb"SN_FILE_VER_(\d+)", head)
     if ver_match:
         header_info.append(f"Supernote format version: `{ver_match.group(1).decode('ascii', errors='ignore')}`")
 
-    # Count page markers commonly present in Supernote .note binaries
     page_markers = len(re.findall(rb"<PAGE\d+:", data))
     if page_markers:
         header_info.append(f"Detected pages: **{page_markers}**")
 
-    # Attempt to extract embedded UTF-8 recognition / keyword text blocks if present
     decoded_chunks: list[str] = []
     for m in re.finditer(rb'"label"\s*:\s*"([^"]{3,300})"', data):
         chunk = m.group(1).decode("utf-8", errors="ignore").strip()
@@ -101,11 +100,27 @@ def parse_supernote_binary(data: bytes, filename: str) -> str:
     if decoded_chunks:
         lines.append("\n### Extracted Text / Recognition")
         lines.extend(f"- {c}" for c in decoded_chunks[:40])
-    else:
-        lines.append(
-            "\n*Original `.note` file archived in `Attachments/`. Export as PDF/PNG/TXT from Supernote for full text extraction.*"
-        )
-    return "\n".join(lines)
+        return "\n".join(lines), True
+    lines.append(
+        "\n*Original `.note` file archived in `Attachments/`. Handwriting is not indexed yet — add recognized text below or export as TXT/searchable PDF from Supernote.*"
+    )
+    return "\n".join(lines), False
+
+
+def _summarize_searchability(items: list[dict[str, Any]]) -> str:
+    if not items:
+        return ""
+    full = sum(1 for i in items if i["searchable_level"] == "full_text")
+    partial = sum(1 for i in items if i["searchable_level"] == "partial_text")
+    meta_only = sum(1 for i in items if i["searchable_level"] == "metadata_only")
+    parts: list[str] = []
+    if full:
+        parts.append(f"{full} full-text searchable")
+    if partial:
+        parts.append(f"{partial} partially searchable (embedded labels only)")
+    if meta_only:
+        parts.append(f"{meta_only} archived without searchable text (add recognized text to search handwriting)")
+    return "; ".join(parts) + "."
 
 
 async def _create_note_from_source(
@@ -215,7 +230,22 @@ async def import_granola_markdown(
         status="inbox",
         dedup_hash=h,
     )
-    return {"source": "granola", "imported": 1, "skipped_duplicates": 0, "errors": [], "note_ids": [saved["id"]]}
+    item = {
+        "note_id": saved["id"],
+        "title": saved["title"],
+        "filename": "pasted-markdown",
+        "searchable_level": "full_text",
+        "detail": "Full Granola markdown text indexed in SQLite FTS5.",
+    }
+    return {
+        "source": "granola",
+        "imported": 1,
+        "skipped_duplicates": 0,
+        "errors": [],
+        "note_ids": [saved["id"]],
+        "items": [item],
+        "searchability_summary": _summarize_searchability([item]),
+    }
 
 
 async def import_granola_csv(
@@ -231,6 +261,7 @@ async def import_granola_csv(
     skipped = 0
     errors: list[str] = []
     note_ids: list[str] = []
+    items: list[dict[str, Any]] = []
 
     for idx, row in enumerate(reader, start=1):
         try:
@@ -288,6 +319,15 @@ async def import_granola_csv(
             )
             imported += 1
             note_ids.append(saved["id"])
+            items.append(
+                {
+                    "note_id": saved["id"],
+                    "title": saved["title"],
+                    "filename": "granola.csv",
+                    "searchable_level": "full_text",
+                    "detail": "Full CSV note text indexed in SQLite FTS5.",
+                }
+            )
         except Exception as exc:
             errors.append(f"Row {idx}: {exc}")
 
@@ -297,6 +337,8 @@ async def import_granola_csv(
         "skipped_duplicates": skipped,
         "errors": errors,
         "note_ids": note_ids,
+        "items": items,
+        "searchability_summary": _summarize_searchability(items),
     }
 
 
@@ -320,19 +362,36 @@ async def import_supernote_file(
 
     if suffix == ".txt":
         content = data.decode("utf-8", errors="replace").strip()
+        searchable_level = "full_text"
+        search_detail = "Plain text indexed in SQLite FTS5."
     elif suffix == ".pdf":
         saved_att = store.save_attachment(filename, data)
         attachments.append(saved_att)
         extracted = extract_pdf_text(data)
-        content = extracted if extracted else f"Attached Supernote PDF: ![[{saved_att}]]"
+        if extracted:
+            content = extracted
+            searchable_level = "full_text"
+            search_detail = "Embedded PDF text layer extracted and indexed."
+        else:
+            content = f"Attached Supernote PDF: ![[{saved_att}]]\n\n*No embedded text layer detected in this PDF. Add recognized text below to make its content searchable.*"
+            searchable_level = "metadata_only"
+            search_detail = "PDF archived without a text layer — handwriting/scans are not searchable yet."
     elif suffix in (".png", ".jpg", ".jpeg", ".webp"):
         saved_att = store.save_attachment(filename, data)
         attachments.append(saved_att)
-        content = f"![[{saved_att}]]\n\nCaptured handwritten Supernote image (`{filename}`)."
+        content = f"![[{saved_att}]]\n\nCaptured handwritten Supernote image (`{filename}`). *Image archived as attachment — add recognized text below to make handwriting searchable.*"
+        searchable_level = "metadata_only"
+        search_detail = "Image archived as attachment — handwriting is not searchable yet."
     elif suffix == ".note":
         saved_att = store.save_attachment(filename, data)
         attachments.append(saved_att)
-        content = parse_supernote_binary(data, filename)
+        content, has_recog = parse_supernote_binary(data, filename)
+        if has_recog:
+            searchable_level = "partial_text"
+            search_detail = "Archived .note file and indexed embedded recognition labels."
+        else:
+            searchable_level = "metadata_only"
+            search_detail = "Archived .note file (metadata only) — handwriting is not searchable yet."
     else:
         return {
             "source": "supernote",
@@ -340,6 +399,8 @@ async def import_supernote_file(
             "skipped_duplicates": 0,
             "errors": [f"Unsupported Supernote file type: {suffix}"],
             "note_ids": [],
+            "items": [],
+            "searchability_summary": "",
         }
 
     saved = await _create_note_from_source(
@@ -355,7 +416,22 @@ async def import_supernote_file(
         dedup_hash=h,
         attachments=attachments,
     )
-    return {"source": "supernote", "imported": 1, "skipped_duplicates": 0, "errors": [], "note_ids": [saved["id"]]}
+    item = {
+        "note_id": saved["id"],
+        "title": saved["title"],
+        "filename": filename,
+        "searchable_level": searchable_level,
+        "detail": search_detail,
+    }
+    return {
+        "source": "supernote",
+        "imported": 1,
+        "skipped_duplicates": 0,
+        "errors": [],
+        "note_ids": [saved["id"]],
+        "items": [item],
+        "searchability_summary": _summarize_searchability([item]),
+    }
 
 
 async def import_gemini_file(
@@ -408,7 +484,22 @@ async def import_gemini_file(
         status="inbox",
         dedup_hash=h,
     )
-    return {"source": "gemini", "imported": 1, "skipped_duplicates": 0, "errors": [], "note_ids": [saved["id"]]}
+    item = {
+        "note_id": saved["id"],
+        "title": saved["title"],
+        "filename": filename,
+        "searchable_level": "full_text",
+        "detail": "Full Gemini summary text extracted and indexed in SQLite FTS5.",
+    }
+    return {
+        "source": "gemini",
+        "imported": 1,
+        "skipped_duplicates": 0,
+        "errors": [],
+        "note_ids": [saved["id"]],
+        "items": [item],
+        "searchability_summary": _summarize_searchability([item]),
+    }
 
 
 async def sync_folder(
@@ -442,6 +533,7 @@ async def sync_folder(
     skipped = 0
     errors: list[str] = []
     note_ids: list[str] = []
+    items: list[dict[str, Any]] = []
 
     for p in sorted(root.rglob("*")):
         if not p.is_file() or p.name.startswith(".") or p.suffix.lower() not in exts:
@@ -461,6 +553,7 @@ async def sync_folder(
             skipped += res["skipped_duplicates"]
             errors.extend(res["errors"])
             note_ids.extend(res["note_ids"])
+            items.extend(res.get("items") or [])
         except Exception as exc:
             errors.append(f"{p.name}: {exc}")
 
@@ -470,4 +563,6 @@ async def sync_folder(
         "skipped_duplicates": skipped,
         "errors": errors,
         "note_ids": note_ids,
+        "items": items,
+        "searchability_summary": _summarize_searchability(items),
     }

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -9,6 +11,21 @@ from typing import Any
 import yaml
 
 from .config import ClarityConfig
+
+MANAGED_FRONTMATTER_KEYS = {
+    "id",
+    "title",
+    "date",
+    "category",
+    "status",
+    "sources",
+    "tags",
+    "attendees",
+    "attachments",
+    "source_hashes",
+    "created_at",
+    "updated_at",
+}
 
 SECTION_HEADERS = {
     "clarity_summary": "Clarity Summary",
@@ -49,6 +66,46 @@ def make_item_id(note_id: str, kind: str, text: str) -> str:
     return f"{kind}_{digest}"
 
 
+def atomic_write_text(path: Path, content: str) -> None:
+    """Atomically write UTF-8 text via same-directory temp file + fsync + os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(str(tmp_path), str(path))
+    except Exception:
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def atomic_write_bytes(path: Path, data: bytes) -> None:
+    """Atomically write binary data via same-directory temp file + fsync + os.replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(str(tmp_path), str(path))
+    except Exception:
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def parse_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
     if raw.startswith("---\n") or raw.startswith("---\r\n"):
         parts = re.split(r"^---\s*$", raw, maxsplit=2, flags=re.MULTILINE)
@@ -63,7 +120,8 @@ def parse_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
     return {}, raw
 
 
-def split_sections(body: str) -> dict[str, str]:
+def split_sections(body: str) -> tuple[dict[str, str], list[dict[str, str]]]:
+    """Split known Clarity sections and preserve any user-authored ## sections verbatim."""
     sections: dict[str, str] = {
         "clarity_summary": "",
         "tasks": "",
@@ -74,31 +132,46 @@ def split_sections(body: str) -> dict[str, str]:
         "supernote_content": "",
         "notes": "",
     }
+    custom_sections: list[dict[str, str]] = []
     lines = body.splitlines()
-    current_key: str | None = None
+    current_kind: str | None = None  # "known" or "custom"
+    current_key: str = ""
+    current_heading: str = ""
     buffer: list[str] = []
     preamble: list[str] = []
 
     def flush() -> None:
-        if current_key is not None:
+        if current_kind == "known":
             content = "\n".join(buffer).strip()
             if sections[current_key]:
                 sections[current_key] = f"{sections[current_key]}\n\n{content}".strip()
             else:
                 sections[current_key] = content
+        elif current_kind == "custom":
+            custom_sections.append(
+                {
+                    "heading": current_heading,
+                    "content": "\n".join(buffer).strip(),
+                }
+            )
 
     for line in lines:
         m = re.match(r"^##\s+(.+?)\s*$", line)
         if m:
             flush()
             buffer = []
-            header = m.group(1).strip().lower()
-            current_key = HEADER_TO_KEY.get(header, "notes")
-            if current_key == "notes" and header != "notes":
-                buffer.append(f"### {m.group(1).strip()}")
+            heading = m.group(1).strip()
+            known_key = HEADER_TO_KEY.get(heading.lower())
+            if known_key:
+                current_kind = "known"
+                current_key = known_key
+                current_heading = ""
+            else:
+                current_kind = "custom"
+                current_key = ""
+                current_heading = heading
         else:
-            if current_key is None:
-                # Skip top-level H1 title line in preamble
+            if current_kind is None:
                 if not line.startswith("# "):
                     preamble.append(line)
             else:
@@ -111,7 +184,7 @@ def split_sections(body: str) -> dict[str, str]:
     elif preamble_text:
         sections["notes"] = f"{preamble_text}\n\n{sections['notes']}".strip()
 
-    return sections
+    return sections, custom_sections
 
 
 def parse_checklist_tasks(section_text: str, note_id: str) -> list[dict[str, Any]]:
@@ -193,7 +266,7 @@ def parse_open_questions(section_text: str, note_id: str) -> list[dict[str, Any]
 
 
 def render_markdown(note: dict[str, Any]) -> str:
-    meta = {
+    meta: dict[str, Any] = {
         "id": note["id"],
         "title": note["title"],
         "date": note.get("date") or today_iso(),
@@ -207,6 +280,13 @@ def render_markdown(note: dict[str, Any]) -> str:
         "created_at": note.get("created_at") or utc_now_iso(),
         "updated_at": note.get("updated_at") or utc_now_iso(),
     }
+    # Preserve any custom YAML properties edited in Obsidian
+    extra_fm = note.get("extra_frontmatter") or {}
+    if isinstance(extra_fm, dict):
+        for k, v in extra_fm.items():
+            if k not in MANAGED_FRONTMATTER_KEYS:
+                meta[k] = v
+
     yaml_str = yaml.safe_dump(meta, sort_keys=False, allow_unicode=True).strip()
     parts = [f"---\n{yaml_str}\n---", f"# {note['title']}"]
 
@@ -252,13 +332,20 @@ def render_markdown(note: dict[str, Any]) -> str:
     if note.get("notes"):
         parts.append(f"## Notes\n{note['notes'].strip()}")
 
+    # Preserve any user-authored ## sections verbatim
+    for sec in note.get("custom_sections") or []:
+        heading = (sec.get("heading") or "").strip()
+        content = (sec.get("content") or "").strip()
+        if heading:
+            parts.append(f"## {heading}\n{content}" if content else f"## {heading}")
+
     return "\n\n".join(parts).rstrip() + "\n"
 
 
 def parse_markdown_file(path: Path) -> dict[str, Any]:
     raw = path.read_text(encoding="utf-8", errors="replace")
     meta, body = parse_frontmatter(raw)
-    sections = split_sections(body)
+    sections, custom_sections = split_sections(body)
 
     note_id = str(meta.get("id") or path.stem)
     title = str(meta.get("title") or "")
@@ -279,6 +366,10 @@ def parse_markdown_file(path: Path) -> dict[str, Any]:
     if status not in ("inbox", "organized"):
         status = "organized"
 
+    extra_frontmatter = {
+        k: v for k, v in meta.items() if k not in MANAGED_FRONTMATTER_KEYS
+    }
+
     tasks = parse_checklist_tasks(sections["tasks"], note_id)
     waiting_on = parse_waiting_on(sections["waiting_on"], note_id)
     open_questions = parse_open_questions(sections["open_questions"], note_id)
@@ -294,6 +385,8 @@ def parse_markdown_file(path: Path) -> dict[str, Any]:
         "attendees": [str(x) for x in (meta.get("attendees") or [])],
         "attachments": [str(x) for x in (meta.get("attachments") or [])],
         "source_hashes": [str(x) for x in (meta.get("source_hashes") or [])],
+        "extra_frontmatter": extra_frontmatter,
+        "custom_sections": custom_sections,
         "created_at": str(meta.get("created_at") or utc_now_iso()),
         "updated_at": str(meta.get("updated_at") or utc_now_iso()),
         "clarity_summary": sections["clarity_summary"],
@@ -317,7 +410,6 @@ class MarkdownVaultStore:
         self.cfg.ensure_dirs()
         files: list[Path] = []
         for p in sorted(self.cfg.vault_path.rglob("*.md")):
-            # Ignore hidden directories (.clarity, .obsidian, .trash)
             if any(part.startswith(".") for part in p.relative_to(self.cfg.vault_path).parts):
                 continue
             files.append(p)
@@ -345,16 +437,29 @@ class MarkdownVaultStore:
             note_id, path = self.unique_note_path(date_str, note.get("title") or "Untitled")
             note["id"] = note.get("id") or note_id
 
+        # If the file already exists on disk (e.g. edited in Obsidian since last index),
+        # merge any unknown frontmatter / custom sections from disk so nothing is ever lost.
+        if path.exists():
+            try:
+                on_disk = parse_markdown_file(path)
+                merged_extra = dict(on_disk.get("extra_frontmatter") or {})
+                merged_extra.update(note.get("extra_frontmatter") or {})
+                note["extra_frontmatter"] = merged_extra
+                if not note.get("custom_sections") and on_disk.get("custom_sections"):
+                    note["custom_sections"] = on_disk["custom_sections"]
+            except Exception:
+                pass
+
         note["updated_at"] = utc_now_iso()
         if not note.get("created_at"):
             note["created_at"] = note["updated_at"]
 
         raw = render_markdown(note)
-        path.write_text(raw, encoding="utf-8")
+        atomic_write_text(path, raw)
         return parse_markdown_file(path)
 
     def write_raw_markdown(self, path: Path, raw_markdown: str) -> dict[str, Any]:
-        path.write_text(raw_markdown, encoding="utf-8")
+        atomic_write_text(path, raw_markdown)
         return parse_markdown_file(path)
 
     def delete_note_file(self, path: Path) -> None:
@@ -370,5 +475,5 @@ class MarkdownVaultStore:
             suffix = target.suffix
             digest = hashlib.sha256(data).hexdigest()[:8]
             target = self.cfg.attachments_dir / f"{stem}_{digest}{suffix}"
-        target.write_bytes(data)
+        atomic_write_bytes(target, data)
         return target.name

@@ -590,6 +590,34 @@ def merge_two_notes(source_note: dict[str, Any], target_note: dict[str, Any]) ->
     merged["source_hashes"] = list(dict.fromkeys((target_note.get("source_hashes") or []) + (source_note.get("source_hashes") or [])))
     merged["status"] = "organized"
 
+    # Preserve custom YAML frontmatter from both notes (target wins on key collisions)
+    merged_extra = dict(source_note.get("extra_frontmatter") or {})
+    merged_extra.update(target_note.get("extra_frontmatter") or {})
+    merged["extra_frontmatter"] = merged_extra
+
+    # Preserve custom user-authored ## sections from both notes
+    merged_custom: list[dict[str, str]] = list(target_note.get("custom_sections") or [])
+    existing_headings = {(s.get("heading") or "").strip().lower() for s in merged_custom}
+    for sec in source_note.get("custom_sections") or []:
+        h = (sec.get("heading") or "").strip()
+        if not h:
+            continue
+        if h.lower() in existing_headings:
+            for idx, existing in enumerate(merged_custom):
+                if (existing.get("heading") or "").strip().lower() == h.lower():
+                    c_a = (existing.get("content") or "").strip()
+                    c_b = (sec.get("content") or "").strip()
+                    if c_b and c_b not in c_a:
+                        merged_custom[idx] = {
+                            "heading": existing["heading"],
+                            "content": f"{c_a}\n\n---\n\n{c_b}".strip() if c_a else c_b,
+                        }
+                    break
+        else:
+            merged_custom.append({"heading": h, "content": sec.get("content") or ""})
+            existing_headings.add(h.lower())
+    merged["custom_sections"] = merged_custom
+
     def combine_section(a: str, b: str) -> str:
         a, b = (a or "").strip(), (b or "").strip()
         if not a:

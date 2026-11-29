@@ -1,21 +1,24 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Save, Trash2, X } from "lucide-react";
+import { Check, Copy, Pencil, Save, Trash2, X } from "lucide-react";
 import { api } from "../api";
 import type { NoteDetail } from "../types";
 import { MarkdownView } from "./MarkdownView";
 
-type ReaderTab = "clarity" | "gemini" | "granola" | "supernote" | "raw";
+export type ReaderTab = "clarity" | "gemini" | "granola" | "supernote" | "raw";
 
 interface Props {
   noteId: string | null;
+  initialTab?: ReaderTab;
   onClose: () => void;
   onChanged: () => void;
 }
 
-export function NoteReader({ noteId, onClose, onChanged }: Props) {
+export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged }: Props) {
   const [note, setNote] = useState<NoteDetail | null>(null);
-  const [tab, setTab] = useState<ReaderTab>("clarity");
+  const [tab, setTab] = useState<ReaderTab>(initialTab);
   const [rawDraft, setRawDraft] = useState("");
+  const [supernoteDraft, setSupernoteDraft] = useState("");
+  const [editingSupernote, setEditingSupernote] = useState(false);
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -23,18 +26,21 @@ export function NoteReader({ noteId, onClose, onChanged }: Props) {
   useEffect(() => {
     if (!noteId) {
       setNote(null);
+      setEditingSupernote(false);
       return;
     }
     setLoading(true);
-    setTab("clarity");
+    setTab(initialTab);
+    setEditingSupernote(initialTab === "supernote");
     api
       .getNote(noteId)
       .then((n) => {
         setNote(n);
         setRawDraft(n.raw_markdown);
+        setSupernoteDraft(n.supernote_content || "");
       })
       .finally(() => setLoading(false));
-  }, [noteId]);
+  }, [noteId, initialTab]);
 
   if (!noteId) return null;
 
@@ -54,6 +60,22 @@ export function NoteReader({ noteId, onClose, onChanged }: Props) {
       const updated = await api.saveRawMarkdown(note.id, rawDraft);
       setNote(updated);
       setRawDraft(updated.raw_markdown);
+      setSupernoteDraft(updated.supernote_content || "");
+      onChanged();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSaveSupernote() {
+    if (!note) return;
+    setSaving(true);
+    try {
+      const updated = await api.saveSupernoteText(note.id, supernoteDraft);
+      setNote(updated);
+      setRawDraft(updated.raw_markdown);
+      setSupernoteDraft(updated.supernote_content || "");
+      setEditingSupernote(false);
       onChanged();
     } finally {
       setSaving(false);
@@ -242,25 +264,75 @@ export function NoteReader({ noteId, onClose, onChanged }: Props) {
               </div>
             )
           ) : tab === "supernote" ? (
-            note.supernote_content || imageAttachments.length > 0 ? (
-              <div>
-                {imageAttachments.map((att) => (
-                  <img
-                    key={att}
-                    className="attachment-img"
-                    src={`/api/attachments/${encodeURIComponent(att)}`}
-                    alt={att}
-                  />
-                ))}
-                {note.supernote_content && (
-                  <MarkdownView content={note.supernote_content} />
+            <div>
+              {imageAttachments.map((att) => (
+                <img
+                  key={att}
+                  className="attachment-img"
+                  src={`/api/attachments/${encodeURIComponent(att)}`}
+                  alt={att}
+                />
+              ))}
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 10,
+                }}
+              >
+                <span className="row-meta">
+                  Recognized text saved here is indexed immediately in SQLite FTS5.
+                </span>
+                {!editingSupernote && (
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => setEditingSupernote(true)}
+                  >
+                    <Pencil size={13} />
+                    {note.supernote_content ? "Edit Recognized Text" : "Add Recognized Text"}
+                  </button>
                 )}
               </div>
-            ) : (
-              <div className="empty-state">
-                No Supernote capture attached to this note yet.
-              </div>
-            )
+
+              {editingSupernote ? (
+                <div>
+                  <textarea
+                    className="raw-editor"
+                    style={{ minHeight: 200 }}
+                    placeholder="Paste or type recognized handwriting / OCR text here to make this Supernote searchable..."
+                    value={supernoteDraft}
+                    onChange={(e) => setSupernoteDraft(e.target.value)}
+                  />
+                  <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                    <button
+                      className="btn btn-sm btn-primary"
+                      disabled={saving}
+                      onClick={handleSaveSupernote}
+                    >
+                      <Save size={13} />
+                      {saving ? "Saving & Indexing..." : "Save & Index Text"}
+                    </button>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => {
+                        setSupernoteDraft(note.supernote_content || "");
+                        setEditingSupernote(false);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : note.supernote_content ? (
+                <MarkdownView content={note.supernote_content} />
+              ) : (
+                <div className="empty-state">
+                  No Supernote text attached yet. Click "Add Recognized Text" above to transcribe or paste OCR text.
+                </div>
+              )}
+            </div>
           ) : (
             <div>
               <div

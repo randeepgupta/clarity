@@ -125,9 +125,14 @@ class RawMarkdownUpdate(BaseModel):
     raw_markdown: str
 
 
+class SupernoteTextUpdate(BaseModel):
+    supernote_content: str
+
+
 class SettingsUpdate(BaseModel):
     ai_provider: AIProvider | None = None
     gemini_api_key: str | None = None
+    clear_gemini_api_key: bool = False
     gemini_model: str | None = None
     ollama_url: str | None = None
     ollama_model: str | None = None
@@ -139,9 +144,19 @@ class PrepBriefRequest(BaseModel):
     topic: str
 
 
+class ImportedItemStatus(BaseModel):
+    note_id: str
+    title: str
+    filename: str = ""
+    searchable_level: Literal["full_text", "partial_text", "metadata_only"] = "full_text"
+    detail: str = ""
+
+
 class ImportResult(BaseModel):
     source: str
     imported: int = 0
     skipped_duplicates: int = 0
     errors: list[str] = Field(default_factory=list)
     note_ids: list[str] = Field(default_factory=list)
+    items: list[ImportedItemStatus] = Field(default_factory=list)
+    searchability_summary: str = ""

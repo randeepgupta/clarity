@@ -79,11 +79,30 @@ class ClarityConfig:
         defaults["detected_supernote_folder"] = detected["supernote_folder"]
         return defaults
 
+    def public_settings(self, settings: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Return settings safe for browser exposure (never returns the full Gemini API key)."""
+        s = settings if settings is not None else self.load_settings()
+        raw_key = str(s.get("gemini_api_key") or "").strip()
+        preview = ""
+        if len(raw_key) >= 8:
+            preview = f"{raw_key[:4]}…{raw_key[-4:]}"
+        elif raw_key:
+            preview = "••••"
+        redacted = dict(s)
+        redacted.pop("gemini_api_key", None)
+        redacted["gemini_api_key_configured"] = bool(raw_key)
+        redacted["gemini_api_key_preview"] = preview
+        return redacted
+
     def save_settings(self, updates: dict[str, Any]) -> dict[str, Any]:
         current = self.load_settings()
+        if updates.get("clear_gemini_api_key"):
+            current["gemini_api_key"] = ""
+        elif updates.get("gemini_api_key") and str(updates["gemini_api_key"]).strip():
+            current["gemini_api_key"] = str(updates["gemini_api_key"]).strip()
+
         for key in (
             "ai_provider",
-            "gemini_api_key",
             "gemini_model",
             "ollama_url",
             "ollama_model",
@@ -104,6 +123,7 @@ class ClarityConfig:
                 "supernote_drive_folder",
             )
         }
+        self.ensure_dirs()
         self.settings_path.write_text(
             json.dumps(to_persist, indent=2), encoding="utf-8"
         )

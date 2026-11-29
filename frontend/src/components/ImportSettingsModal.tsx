@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { FolderSync, RefreshCw, Upload, X } from "lucide-react";
+import { FolderSync, RefreshCw, ShieldAlert, Upload, X } from "lucide-react";
 import { api } from "../api";
 import type { ImportResult, SettingsData } from "../types";
+import type { ReaderTab } from "./NoteReader";
 
 type ModalTab = "granola" | "supernote" | "gemini" | "settings";
 
@@ -9,19 +10,24 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onImported: () => void;
+  onOpenNote: (id: string, tab?: ReaderTab) => void;
 }
 
-export function ImportSettingsModal({ open, onClose, onImported }: Props) {
+export function ImportSettingsModal({ open, onClose, onImported, onOpenNote }: Props) {
   const [tab, setTab] = useState<ModalTab>("granola");
   const [granolaMd, setGranolaMd] = useState("");
   const [granolaTitle, setGranolaTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [lastImport, setLastImport] = useState<ImportResult | null>(null);
   const [settings, setSettings] = useState<SettingsData | null>(null);
+  const [newGeminiKey, setNewGeminiKey] = useState("");
 
   useEffect(() => {
     if (!open) return;
     setMessage(null);
+    setLastImport(null);
+    setNewGeminiKey("");
     api.getSettings().then(setSettings).catch(() => {});
   }, [open]);
 
@@ -36,6 +42,7 @@ export function ImportSettingsModal({ open, onClose, onImported }: Props) {
       parts.push(`errors: ${res.errors.join("; ")}`);
     }
     setMessage(parts.join(" · "));
+    setLastImport(res);
     if (res.imported > 0) onImported();
   }
 
@@ -112,14 +119,16 @@ export function ImportSettingsModal({ open, onClose, onImported }: Props) {
     }
   }
 
-  async function handleSaveSettings() {
+  async function handleSaveSettings(clearKey = false) {
     if (!settings) return;
     setBusy(true);
     setMessage(null);
+    setLastImport(null);
     try {
       const saved = await api.saveSettings({
         ai_provider: settings.ai_provider,
-        gemini_api_key: settings.gemini_api_key,
+        gemini_api_key: !clearKey && newGeminiKey.trim() ? newGeminiKey.trim() : undefined,
+        clear_gemini_api_key: clearKey,
         gemini_model: settings.gemini_model,
         ollama_url: settings.ollama_url,
         ollama_model: settings.ollama_model,
@@ -127,7 +136,8 @@ export function ImportSettingsModal({ open, onClose, onImported }: Props) {
         supernote_drive_folder: settings.supernote_drive_folder,
       });
       setSettings(saved);
-      setMessage("Settings saved.");
+      setNewGeminiKey("");
+      setMessage(clearKey ? "Gemini API key cleared." : "Settings saved.");
     } catch (e) {
       setMessage(String(e));
     } finally {
@@ -222,6 +232,9 @@ export function ImportSettingsModal({ open, onClose, onImported }: Props) {
                   disabled={busy}
                   onChange={(e) => handleSupernoteUpload(e.target.files)}
                 />
+                <div className="row-meta" style={{ marginTop: 6 }}>
+                  <code>.txt</code> is immediately searchable. <code>.pdf</code> text extraction requires an embedded text layer. <code>.png</code>/<code>.jpg</code> and raw <code>.note</code> files are archived as attachments — add recognized text in the Note Reader to search handwriting.
+                </div>
               </div>
 
               <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "20px 0" }} />
@@ -299,14 +312,50 @@ export function ImportSettingsModal({ open, onClose, onImported }: Props) {
 
               {settings.ai_provider === "gemini" && (
                 <>
+                  <div className="notice-box" style={{ marginBottom: 14, marginTop: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, marginBottom: 4 }}>
+                      <ShieldAlert size={14} />
+                      What gets sent to Google when Gemini API is enabled
+                    </div>
+                    <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
+                      • <strong>Dump &amp; Organize / Imports</strong>: the text of the note being organized (up to 8,000 chars).<br />
+                      • <strong>Ask Clarity</strong>: your question and snippets from the top matching notes.<br />
+                      • <strong>Weekly Digest &amp; Prep Brief</strong>: recent or topic-matching note titles, summaries, and related open items.<br />
+                      Raw binary attachments (images, PDFs, <code>.note</code> files) and unrelated vault notes are never sent.
+                    </div>
+                  </div>
                   <div className="form-field">
-                    <label>Gemini API Key</label>
-                    <input
-                      type="password"
-                      placeholder="AIza..."
-                      value={settings.gemini_api_key}
-                      onChange={(e) => setSettings({ ...settings, gemini_api_key: e.target.value })}
-                    />
+                    <label>
+                      Gemini API Key{" "}
+                      {settings.gemini_api_key_configured ? (
+                        <span className="pill" style={{ marginLeft: 6 }}>
+                          Configured ({settings.gemini_api_key_preview})
+                        </span>
+                      ) : (
+                        <span className="pill" style={{ marginLeft: 6 }}>Not configured</span>
+                      )}
+                    </label>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <input
+                        type="password"
+                        placeholder={
+                          settings.gemini_api_key_configured
+                            ? "Enter a new key to replace existing key..."
+                            : "AIza..."
+                        }
+                        value={newGeminiKey}
+                        onChange={(e) => setNewGeminiKey(e.target.value)}
+                      />
+                      {settings.gemini_api_key_configured && (
+                        <button
+                          className="btn btn-sm"
+                          disabled={busy}
+                          onClick={() => handleSaveSettings(true)}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="form-field">
                     <label>Gemini Model</label>
@@ -355,13 +404,65 @@ export function ImportSettingsModal({ open, onClose, onImported }: Props) {
                 />
               </div>
 
-              <button className="btn btn-sm btn-primary" disabled={busy} onClick={handleSaveSettings}>
+              <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => handleSaveSettings(false)}>
                 Save Settings
               </button>
             </div>
           )}
 
-          {message && <div className="notice-box">{message}</div>}
+          {message && (
+            <div className="notice-box">
+              <div>{message}</div>
+              {lastImport?.searchability_summary && (
+                <div className="row-meta" style={{ marginTop: 6 }}>
+                  Searchability: {lastImport.searchability_summary}
+                </div>
+              )}
+              {lastImport?.items && lastImport.items.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
+                  {lastImport.items.map((item) => (
+                    <div
+                      key={item.note_id}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                        paddingTop: 6,
+                        borderTop: "1px solid var(--border)",
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 500 }}>{item.title}</div>
+                        <div className="row-meta">{item.detail}</div>
+                      </div>
+                      {item.searchable_level !== "full_text" ? (
+                        <button
+                          className="btn btn-sm btn-primary"
+                          onClick={() => {
+                            onClose();
+                            onOpenNote(item.note_id, "supernote");
+                          }}
+                        >
+                          Add recognized text
+                        </button>
+                      ) : (
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => {
+                            onClose();
+                            onOpenNote(item.note_id, "clarity");
+                          }}
+                        >
+                          Open
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

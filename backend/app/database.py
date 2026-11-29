@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS notes (
     attendees_json TEXT NOT NULL DEFAULT '[]',
     attachments_json TEXT NOT NULL DEFAULT '[]',
     source_hashes_json TEXT NOT NULL DEFAULT '[]',
+    extra_frontmatter_json TEXT NOT NULL DEFAULT '{}',
+    custom_sections_json TEXT NOT NULL DEFAULT '[]',
     clarity_summary TEXT NOT NULL DEFAULT '',
     gemini_content TEXT NOT NULL DEFAULT '',
     granola_content TEXT NOT NULL DEFAULT '',
@@ -123,6 +125,13 @@ class ClarityDB:
     def init_db(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            # Safe schema migration for existing vaults
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(notes)").fetchall()}
+            if "extra_frontmatter_json" not in cols:
+                conn.execute("ALTER TABLE notes ADD COLUMN extra_frontmatter_json TEXT NOT NULL DEFAULT '{}'")
+            if "custom_sections_json" not in cols:
+                conn.execute("ALTER TABLE notes ADD COLUMN custom_sections_json TEXT NOT NULL DEFAULT '[]'")
+            conn.commit()
 
     def sync_from_vault(self) -> int:
         """Scan ~/ClarityVault/ Markdown files and sync into SQLite + FTS5."""
@@ -152,14 +161,21 @@ class ClarityDB:
 
     def _upsert_note_in_conn(self, conn: sqlite3.Connection, note: dict[str, Any]) -> None:
         nid = note["id"]
+        custom_sections = note.get("custom_sections") or []
+        custom_text = "\n\n".join(
+            f"{s.get('heading', '')}\n{s.get('content', '')}".strip()
+            for s in custom_sections
+            if isinstance(s, dict)
+        )
         conn.execute(
             """
             INSERT INTO notes (
                 id, title, date, category, status,
                 sources_json, tags_json, attendees_json, attachments_json, source_hashes_json,
+                extra_frontmatter_json, custom_sections_json,
                 clarity_summary, gemini_content, granola_content, supernote_content, notes_content,
                 raw_markdown, file_path, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 title=excluded.title,
                 date=excluded.date,
@@ -170,6 +186,8 @@ class ClarityDB:
                 attendees_json=excluded.attendees_json,
                 attachments_json=excluded.attachments_json,
                 source_hashes_json=excluded.source_hashes_json,
+                extra_frontmatter_json=excluded.extra_frontmatter_json,
+                custom_sections_json=excluded.custom_sections_json,
                 clarity_summary=excluded.clarity_summary,
                 gemini_content=excluded.gemini_content,
                 granola_content=excluded.granola_content,
@@ -190,6 +208,8 @@ class ClarityDB:
                 json.dumps(note.get("attendees") or []),
                 json.dumps(note.get("attachments") or []),
                 json.dumps(note.get("source_hashes") or []),
+                json.dumps(note.get("extra_frontmatter") or {}, default=str),
+                json.dumps(custom_sections),
                 note.get("clarity_summary") or "",
                 note.get("gemini_content") or "",
                 note.get("granola_content") or "",
@@ -219,7 +239,7 @@ class ClarityDB:
                 note.get("gemini_content") or "",
                 note.get("granola_content") or "",
                 note.get("supernote_content") or "",
-                note.get("notes") or "",
+                "\n\n".join(filter(None, [note.get("notes") or "", custom_text])),
             ),
         )
 
@@ -440,6 +460,8 @@ class ClarityDB:
             "attendees": json.loads(row["attendees_json"] or "[]"),
             "attachments": json.loads(row["attachments_json"] or "[]"),
             "source_hashes": json.loads(row["source_hashes_json"] or "[]"),
+            "extra_frontmatter": json.loads(row["extra_frontmatter_json"] or "{}"),
+            "custom_sections": json.loads(row["custom_sections_json"] or "[]"),
             "summary": (row["clarity_summary"] or "")[:280],
             "clarity_summary": row["clarity_summary"] or "",
             "gemini_content": row["gemini_content"] or "",

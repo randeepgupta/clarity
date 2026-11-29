@@ -10,8 +10,35 @@ import type {
   TaskItem,
 } from "./types";
 
+let cachedSessionToken: string | null = null;
+
+async function getSessionToken(forceRefresh = false): Promise<string> {
+  if (cachedSessionToken && !forceRefresh) return cachedSessionToken;
+  const res = await fetch("/api/session");
+  if (!res.ok) throw new Error("Failed to establish local Clarity session.");
+  const data = (await res.json()) as { token: string };
+  cachedSessionToken = data.token;
+  return cachedSessionToken;
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+  const method = (init?.method || "GET").toUpperCase();
+  const isWrite = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
+
+  const execute = async (forceRefresh = false) => {
+    const headers = new Headers(init?.headers || undefined);
+    if (isWrite) {
+      const token = await getSessionToken(forceRefresh);
+      headers.set("X-Clarity-Token", token);
+    }
+    return fetch(path, { ...init, headers });
+  };
+
+  let res = await execute(false);
+  if (res.status === 403 && isWrite) {
+    // Handle server restart issuing a fresh local session token
+    res = await execute(true);
+  }
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
     try {
@@ -64,6 +91,14 @@ export const api = {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ raw_markdown }),
+    });
+  },
+
+  saveSupernoteText(id: string, supernote_content: string): Promise<NoteDetail> {
+    return req(`/api/notes/${encodeURIComponent(id)}/supernote`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ supernote_content }),
     });
   },
 
@@ -168,7 +203,12 @@ export const api = {
     return req("/api/settings");
   },
 
-  saveSettings(updates: Partial<SettingsData>): Promise<SettingsData> {
+  saveSettings(
+    updates: Partial<SettingsData> & {
+      gemini_api_key?: string;
+      clear_gemini_api_key?: boolean;
+    }
+  ): Promise<SettingsData> {
     return req("/api/settings", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },

@@ -3,16 +3,22 @@ import { api } from "./api";
 import { CatalogView } from "./components/CatalogView";
 import { HomeView } from "./components/HomeView";
 import { ImportSettingsModal } from "./components/ImportSettingsModal";
-import { NoteReader } from "./components/NoteReader";
+import { NoteReader, type ReaderTab } from "./components/NoteReader";
 import { TodayView } from "./components/TodayView";
 import type { ViewName } from "./types";
 
 export function App() {
   const [view, setView] = useState<ViewName>("home");
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
+  const [activeNoteTab, setActiveNoteTab] = useState<ReaderTab>("clarity");
   const [importsOpen, setImportsOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [inboxCount, setInboxCount] = useState(0);
+
+  function openNote(id: string, tab: ReaderTab = "clarity") {
+    setActiveNoteTab(tab);
+    setActiveNoteId(id);
+  }
 
   function bumpRefresh() {
     setRefreshKey((k) => k + 1);
@@ -55,7 +61,7 @@ export function App() {
       {view === "home" && (
         <HomeView
           onOpenImports={() => setImportsOpen(true)}
-          onOpenNote={(id) => setActiveNoteId(id)}
+          onOpenNote={(id) => openNote(id)}
           onGoToday={() => setView("today")}
           onVaultChanged={bumpRefresh}
         />
@@ -64,7 +70,7 @@ export function App() {
       {view === "today" && (
         <TodayView
           refreshKey={refreshKey}
-          onOpenNote={(id) => setActiveNoteId(id)}
+          onOpenNote={(id) => openNote(id)}
           onVaultChanged={bumpRefresh}
         />
       )}
@@ -72,12 +78,13 @@ export function App() {
       {view === "catalog" && (
         <CatalogView
           refreshKey={refreshKey}
-          onOpenNote={(id) => setActiveNoteId(id)}
+          onOpenNote={(id) => openNote(id)}
         />
       )}
 
       <NoteReader
         noteId={activeNoteId}
+        initialTab={activeNoteTab}
         onClose={() => setActiveNoteId(null)}
         onChanged={bumpRefresh}
       />
@@ -86,6 +93,7 @@ export function App() {
         open={importsOpen}
         onClose={() => setImportsOpen(false)}
         onImported={bumpRefresh}
+        onOpenNote={(id, tab) => openNote(id, tab)}
       />
     </>
   );

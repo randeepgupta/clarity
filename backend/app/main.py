@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import hmac
+import os
+import secrets
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .ai_engine import (
@@ -18,6 +21,7 @@ from .config import ClarityConfig, config
 from .database import ClarityDB
 from .importers import (
     _create_note_from_source,
+    _summarize_searchability,
     import_gemini_file,
     import_granola_csv,
     import_granola_markdown,
@@ -36,8 +40,24 @@ from .models import (
     RawMarkdownUpdate,
     ResolveQuestionRequest,
     SettingsUpdate,
+    SupernoteTextUpdate,
     UpdateTaskRequest,
 )
+
+
+DEFAULT_ALLOWED_ORIGINS = [
+    "http://127.0.0.1:8765",
+    "http://localhost:8765",
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+]
+
+
+def _allowed_origins() -> list[str]:
+    extra = os.environ.get("CLARITY_ALLOWED_ORIGINS", "").strip()
+    if not extra:
+        return list(DEFAULT_ALLOWED_ORIGINS)
+    return list(dict.fromkeys(DEFAULT_ALLOWED_ORIGINS + [o.strip() for o in extra.split(",") if o.strip()]))
 
 
 def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
@@ -47,19 +67,38 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
     db = ClarityDB(app_cfg, store)
     db.sync_from_vault()
 
+    session_token = secrets.token_urlsafe(32)
+    allowed_origins = _allowed_origins()
+
     app = FastAPI(title="Clarity", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=allowed_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-Clarity-Token"],
     )
+
+    @app.middleware("http")
+    async def require_session_token_for_writes(request: Request, call_next: Any) -> Any:
+        if request.url.path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            provided = request.headers.get("X-Clarity-Token", "")
+            if not provided or not hmac.compare_digest(provided, session_token):
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Missing or invalid X-Clarity-Token for write request."},
+                )
+        return await call_next(request)
 
     # Expose state for tests
     app.state.cfg = app_cfg
     app.state.store = store
     app.state.db = db
+    app.state.session_token = session_token
+
+    @app.get("/api/session")
+    async def get_session() -> dict[str, str]:
+        return {"token": session_token}
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
@@ -139,6 +178,18 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
         if not note:
             raise HTTPException(status_code=404, detail="Note not found.")
         saved = store.write_raw_markdown(Path(note["file_path"]), payload.raw_markdown)
+        db.upsert_note(saved)
+        return db.get_note(saved["id"]) or saved
+
+    @app.put("/api/notes/{note_id}/supernote")
+    async def update_note_supernote(note_id: str, payload: SupernoteTextUpdate) -> dict[str, Any]:
+        note = db.get_note(note_id)
+        if not note:
+            raise HTTPException(status_code=404, detail="Note not found.")
+        note["supernote_content"] = payload.supernote_content.strip()
+        if "supernote" not in note["sources"]:
+            note["sources"].append("supernote")
+        saved = store.save_note(note, Path(note["file_path"]))
         db.upsert_note(saved)
         return db.get_note(saved["id"]) or saved
 
@@ -250,6 +301,7 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
         total_skip = 0
         errors: list[str] = []
         note_ids: list[str] = []
+        items: list[dict[str, Any]] = []
         for f in files:
             data = await f.read()
             res = await import_supernote_file(
@@ -259,12 +311,15 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
             total_skip += res["skipped_duplicates"]
             errors.extend(res["errors"])
             note_ids.extend(res["note_ids"])
+            items.extend(res.get("items") or [])
         return {
             "source": "supernote",
             "imported": total_imp,
             "skipped_duplicates": total_skip,
             "errors": errors,
             "note_ids": note_ids,
+            "items": items,
+            "searchability_summary": _summarize_searchability(items),
         }
 
     @app.post("/api/import/gemini")
@@ -274,6 +329,7 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
         total_skip = 0
         errors: list[str] = []
         note_ids: list[str] = []
+        items: list[dict[str, Any]] = []
         for f in files:
             data = await f.read()
             res = await import_gemini_file(
@@ -283,12 +339,15 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
             total_skip += res["skipped_duplicates"]
             errors.extend(res["errors"])
             note_ids.extend(res["note_ids"])
+            items.extend(res.get("items") or [])
         return {
             "source": "gemini",
             "imported": total_imp,
             "skipped_duplicates": total_skip,
             "errors": errors,
             "note_ids": note_ids,
+            "items": items,
+            "searchability_summary": _summarize_searchability(items),
         }
 
     @app.post("/api/sync/gemini")
@@ -305,11 +364,12 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
 
     @app.get("/api/settings")
     async def get_settings() -> dict[str, Any]:
-        return app_cfg.load_settings()
+        return app_cfg.public_settings()
 
     @app.put("/api/settings")
     async def update_settings(payload: SettingsUpdate) -> dict[str, Any]:
-        return app_cfg.save_settings(payload.model_dump(exclude_none=True))
+        saved = app_cfg.save_settings(payload.model_dump(exclude_none=True))
+        return app_cfg.public_settings(saved)
 
     @app.get("/api/attachments/{filename}")
     async def get_attachment(filename: str) -> FileResponse:

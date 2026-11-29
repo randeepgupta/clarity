@@ -142,7 +142,13 @@ export function HomeView({
       {answer && (
         <section className="answer-card">
           <div className="answer-header">
-            <span>Clarity Answer</span>
+            <span>
+              {answer.provider === "offline"
+                ? "Offline Search · Matching Snippets"
+                : answer.provider === "gemini"
+                  ? "Gemini Synthesis"
+                  : "Ollama Synthesis"}
+            </span>
             <span>{answer.provider}</span>
           </div>
           <div className="answer-body">

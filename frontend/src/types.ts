@@ -114,18 +114,29 @@ export interface PrepBriefData {
   open_questions: OpenQuestionItem[];
 }
 
+export interface ImportedItemStatus {
+  note_id: string;
+  title: string;
+  filename: string;
+  searchable_level: "full_text" | "partial_text" | "metadata_only";
+  detail: string;
+}
+
 export interface ImportResult {
   source: string;
   imported: number;
   skipped_duplicates: number;
   errors: string[];
   note_ids: string[];
+  items?: ImportedItemStatus[];
+  searchability_summary?: string;
 }
 
 export interface SettingsData {
   vault_path: string;
   ai_provider: "offline" | "gemini" | "ollama";
-  gemini_api_key: string;
+  gemini_api_key_configured: boolean;
+  gemini_api_key_preview: string;
   gemini_model: string;
   ollama_url: string;
   ollama_model: string;
