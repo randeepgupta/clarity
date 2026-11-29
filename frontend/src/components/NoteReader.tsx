@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, Copy, Save, Trash2, X } from "lucide-react";
 import { api } from "../api";
 import type { NoteDetail } from "../types";
+import { MarkdownView } from "./MarkdownView";
 
 type ReaderTab = "clarity" | "gemini" | "granola" | "supernote" | "raw";
 
@@ -163,9 +164,11 @@ export function NoteReader({ noteId, onClose, onChanged }: Props) {
 
               <div>
                 <div className="section-label">Summary</div>
-                <div style={{ whiteSpace: "pre-wrap", fontSize: 14.5 }}>
-                  {note.clarity_summary || "No summary yet."}
-                </div>
+                {note.clarity_summary ? (
+                  <MarkdownView content={note.clarity_summary} />
+                ) : (
+                  <div className="row-meta">No summary yet.</div>
+                )}
               </div>
 
               {note.tasks.length > 0 && (
@@ -224,9 +227,7 @@ export function NoteReader({ noteId, onClose, onChanged }: Props) {
             </div>
           ) : tab === "gemini" ? (
             note.gemini_content ? (
-              <div style={{ whiteSpace: "pre-wrap", fontSize: 14.5 }}>
-                {note.gemini_content}
-              </div>
+              <MarkdownView content={note.gemini_content} />
             ) : (
               <div className="empty-state">
                 No Gemini summary attached to this note yet. Import one via the paperclip icon and merge it in Outstanding.
@@ -234,9 +235,7 @@ export function NoteReader({ noteId, onClose, onChanged }: Props) {
             )
           ) : tab === "granola" ? (
             note.granola_content ? (
-              <div style={{ whiteSpace: "pre-wrap", fontSize: 14.5 }}>
-                {note.granola_content}
-              </div>
+              <MarkdownView content={note.granola_content} />
             ) : (
               <div className="empty-state">
                 No Granola notes attached to this note yet.
@@ -253,9 +252,9 @@ export function NoteReader({ noteId, onClose, onChanged }: Props) {
                     alt={att}
                   />
                 ))}
-                <div style={{ whiteSpace: "pre-wrap", fontSize: 14.5 }}>
-                  {note.supernote_content}
-                </div>
+                {note.supernote_content && (
+                  <MarkdownView content={note.supernote_content} />
+                )}
               </div>
             ) : (
               <div className="empty-state">

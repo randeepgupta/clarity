@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Paperclip, Search, Sparkles } from "lucide-react";
 import { api } from "../api";
 import type { AskResponse, NoteDetail } from "../types";
+import { MarkdownView } from "./MarkdownView";
 
 interface Props {
   onOpenImports: () => void;
@@ -144,7 +145,9 @@ export function HomeView({
             <span>Clarity Answer</span>
             <span>{answer.provider}</span>
           </div>
-          <div className="answer-body">{answer.answer}</div>
+          <div className="answer-body">
+            <MarkdownView content={answer.answer} />
+          </div>
           {answer.citations.length > 0 && (
             <div className="citations-row">
               {answer.citations.map((c, idx) => (

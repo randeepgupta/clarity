@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, Copy, Sparkles } from "lucide-react";
 import { api } from "../api";
 import type { DigestData, PrepBriefData } from "../types";
+import { MarkdownView } from "./MarkdownView";
 
 interface Props {
   refreshKey: number;
@@ -122,9 +123,7 @@ export function DigestView({ refreshKey, onOpenNote }: Props) {
                   {copied ? "Copied" : "Copy Markdown"}
                 </button>
               </div>
-              <div style={{ whiteSpace: "pre-wrap", fontSize: 14.5, lineHeight: 1.65 }}>
-                {brief.brief_markdown}
-              </div>
+              <MarkdownView content={brief.brief_markdown} />
               {brief.sources.length > 0 && (
                 <div className="citations-row">
                   {brief.sources.map((s) => (
@@ -170,7 +169,9 @@ export function DigestView({ refreshKey, onOpenNote }: Props) {
             </div>
           </div>
 
-          <div className="prose-box">{digest.synthesis_markdown}</div>
+          <div className="prose-box">
+            <MarkdownView content={digest.synthesis_markdown} />
+          </div>
         </section>
       )}
     </div>

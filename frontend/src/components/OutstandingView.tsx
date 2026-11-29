@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, GitMerge, Plus } from "lucide-react";
 import { api } from "../api";
 import type { NoteSummary, OutstandingData } from "../types";
+import { stripMarkdown } from "./MarkdownView";
 
 interface Props {
   refreshKey: number;
@@ -165,7 +166,7 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                   </div>
                   {item.summary && (
                     <div className="row-meta" style={{ color: "var(--ink-muted)" }}>
-                      {item.summary.slice(0, 180)}
+                      {stripMarkdown(item.summary).slice(0, 180)}
                     </div>
                   )}
                 </div>

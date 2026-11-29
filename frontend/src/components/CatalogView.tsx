@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { Category, NoteSummary } from "../types";
+import { stripMarkdown } from "./MarkdownView";
 
 const CATEGORIES: Category[] = [
   "All",
@@ -82,7 +83,7 @@ export function CatalogView({ refreshKey, onOpenNote }: Props) {
               </div>
               {n.summary && (
                 <div className="row-meta" style={{ color: "var(--ink-muted)" }}>
-                  {n.summary.slice(0, 190)}
+                  {stripMarkdown(n.summary).slice(0, 190)}
                 </div>
               )}
               <div className="row-meta">
