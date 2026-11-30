@@ -157,6 +157,14 @@ class PrepBriefRequest(BaseModel):
     topic: str
 
 
+class SyncFolderRequest(BaseModel):
+    folder_path: str | None = None
+
+
+class PickFolderRequest(BaseModel):
+    kind: Literal["gemini", "supernote", "voice"]
+
+
 class ImportedItemStatus(BaseModel):
     note_id: str
     title: str

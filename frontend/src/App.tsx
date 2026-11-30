@@ -63,10 +63,10 @@ export function App() {
 
         <nav className="topnav" aria-label="Primary">
           <button
-            className={`nav-link ${view === "today" ? "active" : ""}`}
-            onClick={() => setView("today")}
+            className={`nav-link ${view === "focus" ? "active" : ""}`}
+            onClick={() => setView("focus")}
           >
-            Today
+            Focus
             {inboxCount > 0 && <span className="nav-dot">{inboxCount}</span>}
           </button>
           <button
@@ -90,12 +90,12 @@ export function App() {
         <HomeView
           onOpenImports={() => setImportsOpen(true)}
           onOpenNote={(id) => openNote(id)}
-          onGoToday={() => setView("today")}
+          onGoFocus={() => setView("focus")}
           onVaultChanged={bumpRefresh}
         />
       )}
 
-      {view === "today" && (
+      {view === "focus" && (
         <TodayView
           refreshKey={refreshKey}
           onOpenNote={(id) => openNote(id)}

@@ -221,16 +221,38 @@ export const api = {
     return req("/api/import/voice", { method: "POST", body: fd });
   },
 
-  syncGemini(): Promise<ImportResult> {
-    return req("/api/sync/gemini", { method: "POST" });
+  pickFolder(
+    kind: "gemini" | "supernote" | "voice"
+  ): Promise<{ cancelled: boolean; folder: string; settings: SettingsData }> {
+    return req("/api/folders/pick", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind }),
+    });
   },
 
-  syncSupernote(): Promise<ImportResult> {
-    return req("/api/sync/supernote", { method: "POST" });
+  syncGemini(folder_path?: string): Promise<ImportResult> {
+    return req("/api/sync/gemini", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder_path: folder_path || null }),
+    });
   },
 
-  syncVoice(): Promise<ImportResult> {
-    return req("/api/sync/voice", { method: "POST" });
+  syncSupernote(folder_path?: string): Promise<ImportResult> {
+    return req("/api/sync/supernote", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder_path: folder_path || null }),
+    });
+  },
+
+  syncVoice(folder_path?: string): Promise<ImportResult> {
+    return req("/api/sync/voice", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder_path: folder_path || null }),
+    });
   },
 
   reindexVault(): Promise<{ indexed_notes: number }> {

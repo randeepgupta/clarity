@@ -177,7 +177,7 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Outstanding</h1>
+          <h1 className="page-title">Focus</h1>
           <p className="page-sub">
             {dueNowTasks.length} due now · {data.inbox.length} incoming · {openTasksCount} tasks ·{" "}
             {openWaitingCount} waiting · {openQuestions.length} open questions

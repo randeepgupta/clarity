@@ -1,4 +1,4 @@
-export type ViewName = "home" | "today" | "catalog";
+export type ViewName = "home" | "focus" | "catalog";
 
 export type Category =
   | "All"

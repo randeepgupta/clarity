@@ -455,3 +455,15 @@ def test_delete_task_and_clear_due_date(tmp_path: Path) -> None:
     reorg = client.post(f"/api/notes/{note['id']}/reorganize", headers=headers).json()
     assert all("Draft launch blog post" not in t["text"] for t in reorg["tasks"])
     assert any("Update changelog" in t["text"] for t in reorg["tasks"])
+
+    # 3. Inline folder_path sync saves & imports in 1 request
+    meet_dir = tmp_path / "Meet Recordings"
+    meet_dir.mkdir()
+    (meet_dir / "Sprint Retro.md").write_text("# Sprint Retro\n- [ ] Celebrate launch", encoding="utf-8")
+    sync_res = client.post(
+        "/api/sync/gemini",
+        json={"folder_path": str(meet_dir)},
+        headers=headers,
+    ).json()
+    assert sync_res["imported"] == 1
+    assert client.get("/api/settings").json()["gemini_drive_folder"] == str(meet_dir)

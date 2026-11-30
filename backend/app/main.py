@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import hmac
 import os
 import secrets
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -38,12 +40,14 @@ from .models import (
     DumpRequest,
     MergeRequest,
     NoteUpdateRequest,
+    PickFolderRequest,
     PrepBriefRequest,
     QuickTaskRequest,
     RawMarkdownUpdate,
     ResolveQuestionRequest,
     SettingsUpdate,
     SupernoteTextUpdate,
+    SyncFolderRequest,
     UpdateTaskRequest,
 )
 
@@ -541,20 +545,55 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
             "searchability_summary": _summarize_searchability(items),
         }
 
+    @app.post("/api/folders/pick")
+    async def api_pick_folder(req: PickFolderRequest) -> dict[str, Any]:
+        prompts = {
+            "gemini": "Select your Meet Recordings / Gemini summaries folder:",
+            "supernote": "Select your Supernote exports folder:",
+            "voice": "Select your ClarityVoice / Voice Notes folder:",
+        }
+        prompt = prompts[req.kind]
+        script = f'POSIX path of (choose folder with prompt "{prompt}")'
+        try:
+            proc = await asyncio.to_thread(
+                subprocess.run,
+                ["osascript", "-e", script],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Could not open macOS folder picker: {exc}")
+
+        if proc.returncode != 0:
+            # User cancelled Finder dialog (-128)
+            return {"cancelled": True, "folder": "", "settings": app_cfg.public_settings()}
+
+        chosen = proc.stdout.strip().rstrip("/")
+        setting_key = f"{req.kind}_drive_folder"
+        saved = app_cfg.save_settings({setting_key: chosen})
+        return {"cancelled": False, "folder": chosen, "settings": app_cfg.public_settings(saved)}
+
     @app.post("/api/sync/gemini")
-    async def api_sync_gemini() -> dict[str, Any]:
+    async def api_sync_gemini(req: SyncFolderRequest | None = None) -> dict[str, Any]:
+        if req and req.folder_path is not None and req.folder_path.strip():
+            app_cfg.save_settings({"gemini_drive_folder": req.folder_path.strip()})
         settings = app_cfg.load_settings()
         folder = settings.get("gemini_drive_folder") or settings.get("detected_gemini_folder") or ""
         return await sync_folder(db=db, store=store, settings=settings, folder_path=folder, kind="gemini")
 
     @app.post("/api/sync/supernote")
-    async def api_sync_supernote() -> dict[str, Any]:
+    async def api_sync_supernote(req: SyncFolderRequest | None = None) -> dict[str, Any]:
+        if req and req.folder_path is not None and req.folder_path.strip():
+            app_cfg.save_settings({"supernote_drive_folder": req.folder_path.strip()})
         settings = app_cfg.load_settings()
         folder = settings.get("supernote_drive_folder") or settings.get("detected_supernote_folder") or ""
         return await sync_folder(db=db, store=store, settings=settings, folder_path=folder, kind="supernote")
 
     @app.post("/api/sync/voice")
-    async def api_sync_voice() -> dict[str, Any]:
+    async def api_sync_voice(req: SyncFolderRequest | None = None) -> dict[str, Any]:
+        if req and req.folder_path is not None and req.folder_path.strip():
+            app_cfg.save_settings({"voice_drive_folder": req.folder_path.strip()})
         settings = app_cfg.load_settings()
         folder = settings.get("voice_drive_folder") or settings.get("detected_voice_folder") or ""
         return await sync_folder(db=db, store=store, settings=settings, folder_path=folder, kind="voice")

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FolderSync, Mic, RefreshCw, ShieldAlert, Upload, X } from "lucide-react";
+import { FolderOpen, FolderSync, Mic, RefreshCw, ShieldAlert, Upload, X } from "lucide-react";
 import { api } from "../api";
 import type { ImportResult, SettingsData } from "../types";
 import type { ReaderTab } from "./NoteReader";
@@ -120,16 +120,54 @@ export function ImportSettingsModal({ open, onClose, onImported, onOpenNote }: P
     }
   }
 
+  function currentFolderFor(kind: "gemini" | "supernote" | "voice"): string {
+    if (!settings) return "";
+    if (kind === "gemini") return settings.gemini_drive_folder || settings.detected_gemini_folder || "";
+    if (kind === "supernote") return settings.supernote_drive_folder || settings.detected_supernote_folder || "";
+    return settings.voice_drive_folder || settings.detected_voice_folder || "";
+  }
+
+  function setFolderFor(kind: "gemini" | "supernote" | "voice", val: string) {
+    if (!settings) return;
+    if (kind === "gemini") setSettings({ ...settings, gemini_drive_folder: val });
+    else if (kind === "supernote") setSettings({ ...settings, supernote_drive_folder: val });
+    else setSettings({ ...settings, voice_drive_folder: val });
+  }
+
+  async function handleChooseFolder(kind: "gemini" | "supernote" | "voice"): Promise<string | null> {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await api.pickFolder(kind);
+      if (res.cancelled || !res.folder) return null;
+      setSettings(res.settings);
+      setMessage(`Selected folder: ${res.folder}`);
+      return res.folder;
+    } catch (e) {
+      setMessage(String(e));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSync(kind: "gemini" | "supernote" | "voice") {
+    let folder = currentFolderFor(kind).trim();
+    if (!folder) {
+      // Prompt user to choose a folder natively in Finder first instead of failing!
+      const picked = await handleChooseFolder(kind);
+      if (!picked) return;
+      folder = picked;
+    }
     setBusy(true);
     setMessage(null);
     try {
       const res =
         kind === "gemini"
-          ? await api.syncGemini()
+          ? await api.syncGemini(folder)
           : kind === "supernote"
-            ? await api.syncSupernote()
-            : await api.syncVoice();
+            ? await api.syncSupernote(folder)
+            : await api.syncVoice(folder);
       summarizeImport(res);
     } catch (e) {
       setMessage(String(e));
@@ -263,13 +301,27 @@ export function ImportSettingsModal({ open, onClose, onImported, onOpenNote }: P
               <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "20px 0" }} />
 
               <div className="form-field">
-                <label>macOS Google Drive Supernote Folder Sync</label>
-                <div className="row-meta" style={{ marginBottom: 10 }}>
-                  {settings?.supernote_drive_folder || settings?.detected_supernote_folder || "Not auto-detected — set folder path in Settings."}
+                <label>Supernote Folder Sync (Google Drive, iCloud, OneDrive, or Local)</label>
+                <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+                  <input
+                    placeholder="Choose or paste your Supernote folder path..."
+                    value={currentFolderFor("supernote")}
+                    onChange={(e) => setFolderFor("supernote", e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ whiteSpace: "nowrap" }}
+                    disabled={busy}
+                    onClick={() => handleChooseFolder("supernote")}
+                  >
+                    <FolderOpen size={14} />
+                    Choose Folder…
+                  </button>
                 </div>
-                <button className="btn btn-sm" disabled={busy} onClick={() => handleSync("supernote")}>
+                <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => handleSync("supernote")}>
                   <FolderSync size={14} />
-                  Sync Supernote Folder Now
+                  {currentFolderFor("supernote") ? "Sync Supernote Folder Now" : "Choose Folder & Sync"}
                 </button>
               </div>
             </div>
@@ -278,11 +330,11 @@ export function ImportSettingsModal({ open, onClose, onImported, onOpenNote }: P
           {tab === "gemini" && (
             <div>
               <div className="form-field">
-                <label>Upload Gemini Meeting Summaries (.docx, .md)</label>
+                <label>Upload Gemini Meeting Summaries (.docx, .md, .pdf)</label>
                 <input
                   type="file"
                   multiple
-                  accept=".docx,.md,.txt"
+                  accept=".docx,.md,.txt,.pdf"
                   disabled={busy}
                   onChange={(e) => handleGeminiUpload(e.target.files)}
                 />
@@ -291,13 +343,32 @@ export function ImportSettingsModal({ open, onClose, onImported, onOpenNote }: P
               <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "20px 0" }} />
 
               <div className="form-field">
-                <label>macOS Google Drive Meet Recordings Sync</label>
-                <div className="row-meta" style={{ marginBottom: 10 }}>
-                  {settings?.gemini_drive_folder || settings?.detected_gemini_folder || "Not auto-detected — configure Google Drive path in Settings."}
+                <label>Meet Recordings Folder Sync (Google Drive, OneDrive, iCloud, or Local)</label>
+                <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+                  <input
+                    placeholder="Choose or paste your Meet Recordings folder path..."
+                    value={currentFolderFor("gemini")}
+                    onChange={(e) => setFolderFor("gemini", e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ whiteSpace: "nowrap" }}
+                    disabled={busy}
+                    onClick={() => handleChooseFolder("gemini")}
+                  >
+                    <FolderOpen size={14} />
+                    Choose Folder…
+                  </button>
                 </div>
-                <button className="btn btn-sm" disabled={busy} onClick={() => handleSync("gemini")}>
+                <div className="row-meta" style={{ marginBottom: 10 }}>
+                  {settings?.detected_gemini_folder
+                    ? `Auto-detected: ${settings.detected_gemini_folder}`
+                    : "Tip: Install Google Drive for Desktop to mirror My Drive/Meet Recordings locally, or pick any local/cloud folder."}
+                </div>
+                <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => handleSync("gemini")}>
                   <Upload size={14} />
-                  Sync Meet Recordings Now
+                  {currentFolderFor("gemini") ? "Sync Meet Recordings Now" : "Choose Folder & Sync"}
                 </button>
               </div>
             </div>
@@ -322,13 +393,27 @@ export function ImportSettingsModal({ open, onClose, onImported, onOpenNote }: P
               <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "20px 0" }} />
 
               <div className="form-field">
-                <label>macOS Google Drive Voice Notes Folder Sync (<code>My Drive/ClarityVoice</code>)</label>
-                <div className="row-meta" style={{ marginBottom: 10 }}>
-                  {settings?.voice_drive_folder || settings?.detected_voice_folder || "Not auto-detected — create My Drive/ClarityVoice or set a custom path in Settings."}
+                <label>Voice Notes Folder Sync (<code>ClarityVoice</code> in Google Drive, iCloud, OneDrive, or Local)</label>
+                <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+                  <input
+                    placeholder="Choose or paste your ClarityVoice folder path..."
+                    value={currentFolderFor("voice")}
+                    onChange={(e) => setFolderFor("voice", e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ whiteSpace: "nowrap" }}
+                    disabled={busy}
+                    onClick={() => handleChooseFolder("voice")}
+                  >
+                    <FolderOpen size={14} />
+                    Choose Folder…
+                  </button>
                 </div>
-                <button className="btn btn-sm" disabled={busy} onClick={() => handleSync("voice")}>
+                <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => handleSync("voice")}>
                   <Mic size={14} />
-                  Sync Voice Notes Folder Now
+                  {currentFolderFor("voice") ? "Sync Voice Notes Folder Now" : "Choose Folder & Sync"}
                 </button>
               </div>
             </div>

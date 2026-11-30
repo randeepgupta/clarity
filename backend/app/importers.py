@@ -464,13 +464,27 @@ async def import_gemini_file(
             }
     elif suffix in (".md", ".txt"):
         content = data.decode("utf-8", errors="replace").strip()
+    elif suffix == ".pdf":
+        content = extract_pdf_text(data)
+        if not content:
+            return {
+                "source": "gemini",
+                "imported": 0,
+                "skipped_duplicates": 0,
+                "errors": [f"No text layer found in {filename}"],
+                "note_ids": [],
+                "items": [],
+                "searchability_summary": "",
+            }
     else:
         return {
             "source": "gemini",
             "imported": 0,
             "skipped_duplicates": 0,
-            "errors": [f"Unsupported Gemini summary format: {suffix} (expected .docx or .md)"],
+            "errors": [f"Unsupported Gemini summary format: {suffix} (expected .docx, .md, .txt, or .pdf)"],
             "note_ids": [],
+            "items": [],
+            "searchability_summary": "",
         }
 
     saved = await _create_note_from_source(
@@ -602,13 +616,22 @@ async def sync_folder(
     folder_path: str,
     kind: str,
 ) -> dict[str, Any]:
+    friendly_name = {
+        "gemini": "Meet Recordings",
+        "supernote": "Supernote",
+        "voice": "Voice Notes",
+    }.get(kind, kind)
     if not folder_path or not folder_path.strip():
         return {
             "source": f"{kind}_sync",
             "imported": 0,
             "skipped_duplicates": 0,
-            "errors": [f"No {kind} folder configured."],
+            "errors": [
+                f"No {friendly_name} folder selected yet. Click 'Choose Folder…' or paste a folder path above."
+            ],
             "note_ids": [],
+            "items": [],
+            "searchability_summary": "",
         }
     root = Path(folder_path).expanduser()
     if not root.exists() or not root.is_dir():
@@ -616,8 +639,10 @@ async def sync_folder(
             "source": f"{kind}_sync",
             "imported": 0,
             "skipped_duplicates": 0,
-            "errors": [f"Folder not found: {root}"],
+            "errors": [f"Folder does not exist on this Mac: {root}"],
             "note_ids": [],
+            "items": [],
+            "searchability_summary": "",
         }
 
     if kind == "supernote":
@@ -625,15 +650,21 @@ async def sync_folder(
     elif kind == "voice":
         exts = AUDIO_EXTS | {".txt", ".md"}
     else:
-        exts = {".docx", ".md", ".txt"}
+        exts = {".docx", ".md", ".txt", ".pdf"}
     imported = 0
     skipped = 0
+    gdoc_shortcuts = 0
     errors: list[str] = []
     note_ids: list[str] = []
     items: list[dict[str, Any]] = []
 
     for p in sorted(root.rglob("*")):
-        if not p.is_file() or p.name.startswith(".") or p.suffix.lower() not in exts:
+        if not p.is_file() or p.name.startswith("."):
+            continue
+        if p.suffix.lower() == ".gdoc" and kind == "gemini":
+            gdoc_shortcuts += 1
+            continue
+        if p.suffix.lower() not in exts:
             continue
         try:
             data = p.read_bytes()
@@ -657,6 +688,11 @@ async def sync_folder(
             items.extend(res.get("items") or [])
         except Exception as exc:
             errors.append(f"{p.name}: {exc}")
+
+    if gdoc_shortcuts > 0 and imported == 0:
+        errors.append(
+            f"Found {gdoc_shortcuts} .gdoc cloud shortcut(s) — Google Drive .gdoc files contain links rather than text; export as .docx or .md to import offline."
+        )
 
     return {
         "source": f"{kind}_sync",

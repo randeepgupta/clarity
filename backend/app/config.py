@@ -13,27 +13,40 @@ DEFAULT_VAULT_PATH = Path(
 
 
 def detect_gdrive_folders() -> dict[str, str]:
-    """Auto-detect macOS Google Drive Meet Recordings, Supernote, and Voice Notes folders."""
+    """Auto-detect macOS cloud/local folders (Google Drive, OneDrive, iCloud) for Meet Recordings, Supernote, and Voice Notes."""
     detected: dict[str, str] = {"gemini_folder": "", "supernote_folder": "", "voice_folder": ""}
+    candidate_roots: list[Path] = []
     try:
-        cloud_storage = Path.home() / "Library" / "CloudStorage"
-        if not cloud_storage.exists():
-            return detected
+        home = Path.home()
+        cloud_storage = home / "Library" / "CloudStorage"
+        if cloud_storage.exists():
+            for p in sorted(glob.glob(str(cloud_storage / "GoogleDrive-*"))):
+                my_drive = Path(p) / "My Drive"
+                candidate_roots.append(my_drive if my_drive.exists() else Path(p))
+            for p in sorted(glob.glob(str(cloud_storage / "OneDrive-*"))):
+                candidate_roots.append(Path(p))
 
-        drive_roots = sorted(glob.glob(str(cloud_storage / "GoogleDrive-*")))
-        for root in drive_roots:
-            my_drive = Path(root) / "My Drive"
-            if not my_drive.exists():
+        for legacy in (
+            home / "Google Drive" / "My Drive",
+            home / "Google Drive",
+            Path("/Volumes/GoogleDrive/My Drive"),
+            home / "Library" / "Mobile Documents" / "com~apple~CloudDocs",
+        ):
+            if legacy.exists():
+                candidate_roots.append(legacy)
+
+        for root in candidate_roots:
+            if not root.exists():
                 continue
-            meet_dir = my_drive / "Meet Recordings"
+            meet_dir = root / "Meet Recordings"
             if meet_dir.exists() and not detected["gemini_folder"]:
                 detected["gemini_folder"] = str(meet_dir)
             for sn_name in ("Supernote", "Supernote/EXPORT", "Supernote/Note"):
-                sn_dir = my_drive / sn_name
+                sn_dir = root / sn_name
                 if sn_dir.exists() and not detected["supernote_folder"]:
                     detected["supernote_folder"] = str(sn_dir)
             for v_name in ("ClarityVoice", "Voice Notes", "Clarity/Voice"):
-                v_dir = my_drive / v_name
+                v_dir = root / v_name
                 if v_dir.exists() and not detected["voice_folder"]:
                     detected["voice_folder"] = str(v_dir)
     except OSError:

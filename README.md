@@ -38,9 +38,9 @@ Clarity is a local-first, radically minimalist macOS app that brings together **
 ### A 60-Second Example
 
 1. **Capture or Import**: Paste Granola notes into the omnibox, drop a voice memo from your phone into `Google Drive / ClarityVoice`, or click the **paperclip** to import Gemini `.docx` summaries and Supernote files.
-2. **Merge**: Open **Today → Action & Due Now**. Clarity detects matching meetings and suggests **1-Click Merge** — combining every source into one Markdown file in `~/ClarityVault/Notes/` while keeping each source intact in its own tab.
+2. **Merge**: Open **Focus → Action & Due Now**. Clarity detects matching meetings and suggests **1-Click Merge** — combining every source into one Markdown file in `~/ClarityVault/Notes/` while keeping each source intact in its own tab.
 3. **Follow Up**: **Due Now** tiles surface overdue and due-today tasks (`MM/DD/YYYY`, with `+1d` snooze); **My Tasks**, **Waiting on Others**, and **Open Questions** (with inline **Resolve**) keep every loop closed.
-4. **Prep**: Switch to **Today → Weekly & Prep**, click a topic chip, and generate a **Meeting Prep Brief** before your next sync.
+4. **Prep**: Switch to **Focus → Weekly & Prep**, click a topic chip, and generate a **Meeting Prep Brief** before your next sync.
 
 #### Plain Markdown You Own (`~/ClarityVault/Notes/`)
 
@@ -81,7 +81,7 @@ attendees: [Devon, Maya, Randeep]
 
 ## Key Principles
 
-- **Radically minimalist UX**: A Google-Search-simple Home omnibox (**Ask Clarity**, **Dump & Organize**, and a **paperclip** for imports & settings), a persistent search/dump bar in the header, and just **2 top-right links**: **Today** (`Action & Due Now` | `Weekly & Prep`) and **Catalog**.
+- **Radically minimalist UX**: A Google-Search-simple Home omnibox (**Ask Clarity**, **Dump & Organize**, and a **paperclip** for imports & settings), a persistent search/dump bar in the header, and just **2 top-right links**: **Focus** (`Action & Due Now` | `Weekly & Prep`) and **Catalog**.
 - **Full ownership & Obsidian safety**: Atomic writes preserve custom Obsidian YAML frontmatter and user-authored `##` sections verbatim. Edit any tab inline in **Catalog** and click **Re-organize** to reconcile tasks without losing completed items.
 - **Offline & private by default**: Instant local SQLite FTS5 search (`Offline Search · Matching Snippets`), local-only CORS, and a per-session `X-Clarity-Token` on write endpoints. Optional **Gemini API** or **local Ollama** can be toggled on anytime.
 
