@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import hmac
 import os
 import secrets
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, AsyncIterator
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -76,8 +77,44 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
 
     session_token = secrets.token_urlsafe(32)
     allowed_origins = _allowed_origins()
+    bg_interval = int(os.environ.get("CLARITY_BG_SYNC_SECONDS", "300"))
 
-    app = FastAPI(title="Clarity", version="0.1.0")
+    async def _periodic_folder_sync_loop() -> None:
+        while True:
+            await asyncio.sleep(bg_interval)
+            try:
+                settings = app_cfg.load_settings()
+                for kind in ("gemini", "supernote", "voice"):
+                    folder = (
+                        settings.get(f"{kind}_drive_folder")
+                        or settings.get(f"detected_{kind}_folder")
+                        or ""
+                    ).strip()
+                    if folder and Path(folder).expanduser().is_dir():
+                        await sync_folder(
+                            db=db,
+                            store=store,
+                            settings=settings,
+                            folder_path=folder,
+                            kind=kind,
+                        )
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                pass
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        sync_task: asyncio.Task[None] | None = None
+        if bg_interval > 0 and os.environ.get("CLARITY_SKIP_DEFAULT_APP") != "1":
+            sync_task = asyncio.create_task(_periodic_folder_sync_loop())
+        try:
+            yield
+        finally:
+            if sync_task is not None:
+                sync_task.cancel()
+
+    app = FastAPI(title="Clarity", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins,
