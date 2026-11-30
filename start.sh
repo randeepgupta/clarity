@@ -58,9 +58,9 @@ if [ "$MODE" = "--prod" ]; then
   exit 0
 fi
 
-# 3. Start FastAPI backend (dev mode)
+# 3. Start FastAPI backend (dev mode with auto-reload)
 echo "Starting Clarity API on http://127.0.0.1:8765 ..."
-(cd "$BACKEND_DIR" && uvicorn app.main:app --host 127.0.0.1 --port 8765) &
+(cd "$BACKEND_DIR" && uvicorn app.main:app --host 127.0.0.1 --port 8765 --reload) &
 BACKEND_PID=$!
 
 # 4. Start Vite frontend (dev mode)

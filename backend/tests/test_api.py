@@ -420,3 +420,38 @@ def test_voice_note_import_and_google_drive_sync(tmp_path: Path) -> None:
     s2 = client.post("/api/sync/voice", headers=headers).json()
     assert s2["imported"] == 0
     assert s2["skipped_duplicates"] == 1
+
+
+def test_delete_task_and_clear_due_date(tmp_path: Path) -> None:
+    client, headers, _ = _auth_client(tmp_path)
+
+    note = client.post(
+        "/api/dump",
+        json={
+            "content": "# Sprint Tasks\n- [ ] Draft launch blog post due today\n- [ ] Update changelog",
+            "status": "organized",
+        },
+        headers=headers,
+    ).json()
+    assert len(note["tasks"]) == 2
+    dated_task = next(t for t in note["tasks"] if "Draft launch blog post" in t["text"])
+    assert dated_task["due_date"] is not None
+
+    # 1. Clear due date -> sets due_date to None in DB and removes (due: ...) from Markdown
+    cleared = client.patch(f"/api/tasks/{dated_task['id']}", json={"due_date": None}, headers=headers)
+    assert cleared.status_code == 200
+    assert cleared.json()["due_date"] is None
+    refreshed = client.get(f"/api/notes/{note['id']}").json()
+    assert "(due:" not in refreshed["raw_markdown"]
+
+    # 2. Delete task -> removes from note, Outstanding, Markdown, AND stays deleted after Re-organize
+    del_res = client.delete(f"/api/tasks/{dated_task['id']}", headers=headers)
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted"] is True
+
+    out = client.get("/api/outstanding").json()
+    assert all(t["id"] != dated_task["id"] for t in out["tasks"])
+
+    reorg = client.post(f"/api/notes/{note['id']}/reorganize", headers=headers).json()
+    assert all("Draft launch blog post" not in t["text"] for t in reorg["tasks"])
+    assert any("Update changelog" in t["text"] for t in reorg["tasks"])

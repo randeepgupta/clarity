@@ -79,8 +79,15 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
     if (!note) return;
     await api.toggleTask(taskId);
     const updated = await api.getNote(note.id);
-    setNote(updated);
-    setRawDraft(updated.raw_markdown);
+    syncDrafts(updated);
+    onChanged();
+  }
+
+  async function handleDeleteTask(taskId: string) {
+    if (!note) return;
+    await api.deleteTask(taskId);
+    const updated = await api.getNote(note.id);
+    syncDrafts(updated);
     onChanged();
   }
 
@@ -346,14 +353,26 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
                   <div className="list-card">
                     {note.tasks.map((t) => (
                       <div key={t.id} className="list-row">
-                        <label className="row-main" style={{ cursor: "pointer" }}>
+                        <div className="row-main">
                           <input
                             type="checkbox"
                             checked={t.completed}
                             onChange={() => handleToggleTask(t.id)}
+                            aria-label={`Mark "${t.text}" completed`}
+                            style={{ marginTop: 3 }}
                           />
                           <span className={t.completed ? "strike" : ""}>{t.text}</span>
-                        </label>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => handleDeleteTask(t.id)}
+                          title="Delete task"
+                          aria-label="Delete task"
+                          style={{ padding: "4px 6px" }}
+                        >
+                          <X size={13} />
+                        </button>
                       </div>
                     ))}
                   </div>

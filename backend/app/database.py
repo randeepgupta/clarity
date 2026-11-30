@@ -90,6 +90,12 @@ CREATE TABLE IF NOT EXISTS imported_hashes (
     note_id TEXT,
     imported_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS dismissed_items (
+    id TEXT PRIMARY KEY,
+    note_id TEXT,
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -727,6 +733,7 @@ class ClarityDB:
         return {"id": task_id, "completed": new_completed, "text": row["text"]}
 
     def update_task_due_date(self, task_id: str, due_date: str | None) -> dict[str, Any] | None:
+        clean_due = due_date.strip() if (due_date and due_date.strip()) else None
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if not row:
@@ -736,8 +743,8 @@ class ClarityDB:
             note = self.get_note(note_id)
             if note:
                 for t in note["tasks"]:
-                    if t["id"] == task_id:
-                        t["due_date"] = due_date
+                    if t["id"] == task_id or t["text"].strip().lower() == row["text"].strip().lower():
+                        t["due_date"] = clean_due
                 saved = self.store.save_note(note, Path(note["file_path"]))
                 self.upsert_note(saved)
                 return {
@@ -745,12 +752,12 @@ class ClarityDB:
                     "note_id": note_id,
                     "text": row["text"],
                     "completed": bool(row["completed"]),
-                    "due_date": due_date,
+                    "due_date": clean_due,
                 }
         with self.connect() as conn:
-            conn.execute("UPDATE tasks SET due_date = ? WHERE id = ?", (due_date, task_id))
+            conn.execute("UPDATE tasks SET due_date = ? WHERE id = ?", (clean_due, task_id))
             conn.commit()
-        return {"id": task_id, "due_date": due_date, "text": row["text"]}
+        return {"id": task_id, "due_date": clean_due, "text": row["text"]}
 
     def delete_task(self, task_id: str) -> bool:
         with self.connect() as conn:
@@ -758,17 +765,34 @@ class ClarityDB:
         if not row:
             return False
         note_id = row["note_id"]
+        target_text_norm = row["text"].strip().lower()
+        with self.connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO dismissed_items (id, note_id, created_at) VALUES (?, ?, ?)",
+                (task_id, note_id, utc_now_iso()),
+            )
+            conn.commit()
         if note_id:
             note = self.get_note(note_id)
             if note:
-                note["tasks"] = [t for t in note["tasks"] if t["id"] != task_id]
+                note["tasks"] = [
+                    t
+                    for t in note["tasks"]
+                    if t["id"] != task_id and t["text"].strip().lower() != target_text_norm
+                ]
                 saved = self.store.save_note(note, Path(note["file_path"]))
                 self.upsert_note(saved)
-                return True
         with self.connect() as conn:
             conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
             conn.commit()
         return True
+
+    def get_dismissed_ids(self, note_id: str) -> set[str]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT id FROM dismissed_items WHERE note_id = ?", (note_id,)
+            ).fetchall()
+        return {r["id"] for r in rows}
 
     def toggle_waiting(self, waiting_id: str) -> dict[str, Any] | None:
         with self.connect() as conn:

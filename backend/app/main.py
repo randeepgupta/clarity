@@ -295,18 +295,20 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
         note["tags"] = sorted(set((note.get("tags") or []) + (organized.get("tags") or [])))[:8]
         note["attendees"] = sorted(set((note.get("attendees") or []) + (organized.get("attendees") or [])))[:12]
 
-        # Reconcile tasks: always preserve completed tasks; replace stale open tasks with newly extracted ones
+        # Reconcile tasks: always preserve completed tasks; replace stale open tasks; skip user-deleted tasks
+        dismissed_ids = db.get_dismissed_ids(note_id)
         prev_tasks = {t["text"].strip().lower(): t for t in (note.get("tasks") or [])}
         reconciled_tasks: dict[str, dict[str, Any]] = {
-            k: t for k, t in prev_tasks.items() if t.get("completed")
+            k: t for k, t in prev_tasks.items() if t.get("completed") and t["id"] not in dismissed_ids
         }
         for t in organized.get("tasks") or []:
             k = t["text"].strip().lower()
-            if k in reconciled_tasks:
+            cand_id = make_item_id(note_id, "task", t["text"])
+            if k in reconciled_tasks or cand_id in dismissed_ids:
                 continue
             prev = prev_tasks.get(k)
             reconciled_tasks[k] = {
-                "id": make_item_id(note_id, "task", t["text"]),
+                "id": cand_id,
                 "note_id": note_id,
                 "text": t["text"].strip(),
                 "completed": bool(t.get("completed", False)),

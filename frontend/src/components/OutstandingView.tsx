@@ -44,6 +44,7 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
   const [dueFilter, setDueFilter] = useState<"now" | "overdue" | "soon">("now");
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [resolutionText, setResolutionText] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
 
   async function load() {
     const [out, catalog] = await Promise.all([api.getOutstanding(), api.listNotes()]);
@@ -93,15 +94,32 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
   }
 
   async function handleSetTaskDue(taskId: string, dueDate: string) {
-    await api.updateTaskDueDate(taskId, dueDate || null);
-    onVaultChanged();
-    await load();
+    setActionError(null);
+    try {
+      await api.updateTaskDueDate(taskId, dueDate || null);
+      onVaultChanged();
+      await load();
+    } catch (err) {
+      setActionError(`Could not update due date: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   async function handleDeleteTask(taskId: string) {
-    await api.deleteTask(taskId);
-    onVaultChanged();
-    await load();
+    setActionError(null);
+    // Optimistically remove from UI immediately
+    setData((prev) =>
+      prev ? { ...prev, tasks: prev.tasks.filter((t) => t.id !== taskId) } : prev
+    );
+    try {
+      await api.deleteTask(taskId);
+      onVaultChanged();
+      await load();
+    } catch (err) {
+      setActionError(
+        `Could not delete task (${err instanceof Error ? err.message : String(err)}). If you started Clarity earlier, restart ./start.sh once so the latest API routes are loaded.`
+      );
+      await load();
+    }
   }
 
   async function handleToggleTask(id: string) {
@@ -166,6 +184,12 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
           </p>
         </div>
       </div>
+
+      {actionError && (
+        <div className="notice-box" style={{ marginBottom: 18 }}>
+          {actionError}
+        </div>
+      )}
 
       {/* 0. Due Now Dashboard Tiles */}
       <section className="section-block">
@@ -247,20 +271,33 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                   <div>
                     <div className="due-tile-header">
                       <span className={`due-badge ${badgeClass}`}>{badgeLabel}</span>
-                      <span className="row-meta">{formatDateMDY(t.due_date)}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span className="row-meta">{formatDateMDY(t.due_date)}</span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteTask(t.id);
+                          }}
+                          title="Delete task"
+                          aria-label="Delete task"
+                          style={{ padding: "2px 5px" }}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
                     </div>
-                    <label
-                      className="row-main"
-                      style={{ cursor: "pointer", marginTop: 10 }}
-                    >
+                    <div className="row-main" style={{ marginTop: 10 }}>
                       <input
                         type="checkbox"
                         checked={t.completed}
                         onChange={() => handleToggleTask(t.id)}
-                        style={{ marginTop: 4 }}
+                        aria-label={`Mark "${t.text}" completed`}
+                        style={{ marginTop: 3 }}
                       />
                       <span style={{ fontSize: 14.5, fontWeight: 500 }}>{t.text}</span>
-                    </label>
+                    </div>
                   </div>
 
                   <div className="due-tile-footer">
@@ -275,13 +312,24 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                     ) : (
                       <span className="row-meta">Quick Task</span>
                     )}
-                    <button
-                      className="btn btn-sm btn-ghost"
-                      onClick={() => handleSnoozeTask(t)}
-                      title="Snooze due date by 1 day"
-                    >
-                      +1d
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => handleSetTaskDue(t.id, "")}
+                        title="Clear due date"
+                      >
+                        Clear date
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => handleSnoozeTask(t)}
+                        title="Snooze due date by 1 day"
+                      >
+                        +1d
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -395,12 +443,13 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
           ) : (
             data.tasks.map((t) => (
               <div key={t.id} className="list-row">
-                <label className="row-main" style={{ cursor: "pointer" }}>
+                <div className="row-main">
                   <input
                     type="checkbox"
                     checked={t.completed}
                     onChange={() => handleToggleTask(t.id)}
-                    style={{ marginTop: 4 }}
+                    aria-label={`Mark "${t.text}" completed`}
+                    style={{ marginTop: 3 }}
                   />
                   <div>
                     <div className={t.completed ? "strike" : ""} style={{ fontSize: 14.5 }}>
@@ -410,16 +459,13 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                       <span
                         className="row-meta"
                         style={{ cursor: "pointer" }}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          onOpenNote(t.note_id!);
-                        }}
+                        onClick={() => onOpenNote(t.note_id!)}
                       >
                         from {t.note_title}
                       </span>
                     )}
                   </div>
-                </label>
+                </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <DateInputMDY
                     value={t.due_date || ""}
@@ -427,8 +473,12 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                     title="Set due date (MM/DD/YYYY)"
                   />
                   <button
+                    type="button"
                     className="btn btn-sm btn-ghost"
-                    onClick={() => handleDeleteTask(t.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteTask(t.id);
+                    }}
                     title="Delete task"
                     aria-label="Delete task"
                     style={{ padding: "4px 6px" }}
@@ -453,12 +503,13 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
           ) : (
             data.waiting_on.map((w) => (
               <div key={w.id} className="list-row">
-                <label className="row-main" style={{ cursor: "pointer" }}>
+                <div className="row-main">
                   <input
                     type="checkbox"
                     checked={w.resolved}
                     onChange={() => handleToggleWaiting(w.id)}
-                    style={{ marginTop: 4 }}
+                    aria-label={`Mark "${w.text}" resolved`}
+                    style={{ marginTop: 3 }}
                   />
                   <div>
                     <div style={{ fontSize: 14.5 }}>
@@ -471,16 +522,13 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                       <span
                         className="row-meta"
                         style={{ cursor: "pointer" }}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          onOpenNote(w.note_id!);
-                        }}
+                        onClick={() => onOpenNote(w.note_id!)}
                       >
                         from {w.note_title}
                       </span>
                     )}
                   </div>
-                </label>
+                </div>
               </div>
             ))
           )}
