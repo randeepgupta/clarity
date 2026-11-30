@@ -372,3 +372,51 @@ def test_supernote_searchability_and_recognized_text(tmp_path: Path) -> None:
     # Now it is immediately searchable in FTS5!
     after = client.post("/api/ask", json={"query": "quantumflux"}, headers=headers).json()
     assert any(c["note_id"] == note_id for c in after["citations"])
+
+
+def test_voice_note_import_and_google_drive_sync(tmp_path: Path) -> None:
+    client, headers, _ = _auth_client(tmp_path)
+
+    # 1. Upload an offline .m4a audio recording -> archived as attachment, metadata_only until transcribed
+    fake_m4a = b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00M4A mp42isom"
+    r = client.post(
+        "/api/import/voice",
+        files=[("files", ("Hallway_Devon.m4a", fake_m4a, "audio/mp4"))],
+        headers=headers,
+    )
+    assert r.status_code == 200
+    res = r.json()
+    assert res["imported"] == 1
+    assert res["items"][0]["searchable_level"] == "metadata_only"
+    voice_id = res["note_ids"][0]
+    detail = client.get(f"/api/notes/{voice_id}").json()
+    assert len(detail["attachments"]) == 1
+    assert detail["attachments"][0].endswith(".m4a")
+
+    # 2. Add transcript via PATCH + Re-organize -> extracts dated task and becomes searchable
+    client.patch(
+        f"/api/notes/{voice_id}",
+        json={"voice_content": "Hallway sync with Devon. Follow up meeting On Dec 5. Waiting on Maya: Send CSV."},
+        headers=headers,
+    )
+    reorg = client.post(f"/api/notes/{voice_id}/reorganize", headers=headers).json()
+    assert any("Follow up meeting On Dec 5" in t["text"] for t in reorg["tasks"])
+    assert any(w["owner"] == "Maya" for w in reorg["waiting_on"])
+    ask = client.post("/api/ask", json={"query": "Hallway sync Devon"}, headers=headers).json()
+    assert any(c["note_id"] == voice_id for c in ask["citations"])
+
+    # 3. Sync a Google Drive ClarityVoice folder containing a dictated .txt voice note (deduplicated)
+    voice_dir = tmp_path / "ClarityVoice"
+    voice_dir.mkdir()
+    (voice_dir / "2026-11-29-walking-idea.txt").write_text(
+        "Walking idea: Add keyboard shortcut for instant voice capture.\nTODO: Test on iPhone Action Button due today",
+        encoding="utf-8",
+    )
+    client.put("/api/settings", json={"voice_drive_folder": str(voice_dir)}, headers=headers)
+    s1 = client.post("/api/sync/voice", headers=headers).json()
+    assert s1["imported"] == 1
+    assert s1["items"][0]["searchable_level"] == "full_text"
+    # Re-syncing the same folder skips duplicates
+    s2 = client.post("/api/sync/voice", headers=headers).json()
+    assert s2["imported"] == 0
+    assert s2["skipped_duplicates"] == 1

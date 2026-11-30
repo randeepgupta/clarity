@@ -60,6 +60,7 @@ class NoteDetail(NoteSummary):
     gemini_content: str = ""
     granola_content: str = ""
     supernote_content: str = ""
+    voice_content: str = ""
     attachments: list[str] = Field(default_factory=list)
     tasks: list[TaskItem] = Field(default_factory=list)
     waiting_on: list[WaitingOnItem] = Field(default_factory=list)
@@ -137,6 +138,7 @@ class NoteUpdateRequest(BaseModel):
     gemini_content: str | None = None
     granola_content: str | None = None
     supernote_content: str | None = None
+    voice_content: str | None = None
 
 
 class SettingsUpdate(BaseModel):
@@ -148,6 +150,7 @@ class SettingsUpdate(BaseModel):
     ollama_model: str | None = None
     gemini_drive_folder: str | None = None
     supernote_drive_folder: str | None = None
+    voice_drive_folder: str | None = None
 
 
 class PrepBriefRequest(BaseModel):

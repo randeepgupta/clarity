@@ -59,6 +59,7 @@ export interface NoteDetail extends NoteSummary {
   gemini_content: string;
   granola_content: string;
   supernote_content: string;
+  voice_content: string;
   attachments: string[];
   tasks: TaskItem[];
   waiting_on: WaitingOnItem[];
@@ -142,6 +143,8 @@ export interface SettingsData {
   ollama_model: string;
   gemini_drive_folder: string;
   supernote_drive_folder: string;
+  voice_drive_folder: string;
   detected_gemini_folder: string;
   detected_supernote_folder: string;
+  detected_voice_folder: string;
 }

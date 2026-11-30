@@ -27,6 +27,7 @@ from .importers import (
     import_granola_csv,
     import_granola_markdown,
     import_supernote_file,
+    import_voice_file,
     sync_folder,
 )
 from .markdown_store import MarkdownVaultStore, make_item_id
@@ -221,6 +222,10 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
             note["supernote_content"] = updates["supernote_content"].strip()
             if note["supernote_content"] and "supernote" not in note["sources"]:
                 note["sources"].append("supernote")
+        if "voice_content" in updates:
+            note["voice_content"] = updates["voice_content"].strip()
+            if note["voice_content"] and "voice" not in note["sources"]:
+                note["sources"].append("voice")
         saved = store.save_note(note, Path(note["file_path"]))
         db.upsert_note(saved)
         return db.get_note(saved["id"]) or saved
@@ -249,6 +254,7 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
                 note.get("gemini_content") or "",
                 note.get("granola_content") or "",
                 note.get("supernote_content") or "",
+                note.get("voice_content") or "",
                 note.get("notes") or "",
             )
             if part and part.strip()
@@ -505,6 +511,34 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
             "searchability_summary": _summarize_searchability(items),
         }
 
+    @app.post("/api/import/voice")
+    async def api_import_voice(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+        settings = app_cfg.load_settings()
+        total_imp = 0
+        total_skip = 0
+        errors: list[str] = []
+        note_ids: list[str] = []
+        items: list[dict[str, Any]] = []
+        for f in files:
+            data = await f.read()
+            res = await import_voice_file(
+                db=db, store=store, settings=settings, filename=f.filename or "voice.m4a", data=data
+            )
+            total_imp += res["imported"]
+            total_skip += res["skipped_duplicates"]
+            errors.extend(res["errors"])
+            note_ids.extend(res["note_ids"])
+            items.extend(res.get("items") or [])
+        return {
+            "source": "voice",
+            "imported": total_imp,
+            "skipped_duplicates": total_skip,
+            "errors": errors,
+            "note_ids": note_ids,
+            "items": items,
+            "searchability_summary": _summarize_searchability(items),
+        }
+
     @app.post("/api/sync/gemini")
     async def api_sync_gemini() -> dict[str, Any]:
         settings = app_cfg.load_settings()
@@ -516,6 +550,12 @@ def create_app(cfg: ClarityConfig | None = None) -> FastAPI:
         settings = app_cfg.load_settings()
         folder = settings.get("supernote_drive_folder") or settings.get("detected_supernote_folder") or ""
         return await sync_folder(db=db, store=store, settings=settings, folder_path=folder, kind="supernote")
+
+    @app.post("/api/sync/voice")
+    async def api_sync_voice() -> dict[str, Any]:
+        settings = app_cfg.load_settings()
+        folder = settings.get("voice_drive_folder") or settings.get("detected_voice_folder") or ""
+        return await sync_folder(db=db, store=store, settings=settings, folder_path=folder, kind="voice")
 
     @app.get("/api/settings")
     async def get_settings() -> dict[str, Any]:

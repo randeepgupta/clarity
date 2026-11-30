@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { FolderSync, RefreshCw, ShieldAlert, Upload, X } from "lucide-react";
+import { FolderSync, Mic, RefreshCw, ShieldAlert, Upload, X } from "lucide-react";
 import { api } from "../api";
 import type { ImportResult, SettingsData } from "../types";
 import type { ReaderTab } from "./NoteReader";
 
-type ModalTab = "granola" | "supernote" | "gemini" | "settings";
+type ModalTab = "granola" | "supernote" | "gemini" | "voice" | "settings";
 
 interface Props {
   open: boolean;
@@ -106,11 +106,30 @@ export function ImportSettingsModal({ open, onClose, onImported, onOpenNote }: P
     }
   }
 
-  async function handleSync(kind: "gemini" | "supernote") {
+  async function handleVoiceUpload(files: FileList | null) {
+    if (!files || files.length === 0) return;
     setBusy(true);
     setMessage(null);
     try {
-      const res = kind === "gemini" ? await api.syncGemini() : await api.syncSupernote();
+      const res = await api.importVoice(files);
+      summarizeImport(res);
+    } catch (e) {
+      setMessage(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSync(kind: "gemini" | "supernote" | "voice") {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res =
+        kind === "gemini"
+          ? await api.syncGemini()
+          : kind === "supernote"
+            ? await api.syncSupernote()
+            : await api.syncVoice();
       summarizeImport(res);
     } catch (e) {
       setMessage(String(e));
@@ -134,6 +153,7 @@ export function ImportSettingsModal({ open, onClose, onImported, onOpenNote }: P
         ollama_model: settings.ollama_model,
         gemini_drive_folder: settings.gemini_drive_folder,
         supernote_drive_folder: settings.supernote_drive_folder,
+        voice_drive_folder: settings.voice_drive_folder,
       });
       setSettings(saved);
       setNewGeminiKey("");
@@ -176,6 +196,9 @@ export function ImportSettingsModal({ open, onClose, onImported, onOpenNote }: P
           </button>
           <button className={`tab-btn ${tab === "gemini" ? "active" : ""}`} onClick={() => setTab("gemini")}>
             Gemini Summaries
+          </button>
+          <button className={`tab-btn ${tab === "voice" ? "active" : ""}`} onClick={() => setTab("voice")}>
+            Voice Notes
           </button>
           <button className={`tab-btn ${tab === "settings" ? "active" : ""}`} onClick={() => setTab("settings")}>
             AI & Vault Settings
@@ -275,6 +298,37 @@ export function ImportSettingsModal({ open, onClose, onImported, onOpenNote }: P
                 <button className="btn btn-sm" disabled={busy} onClick={() => handleSync("gemini")}>
                   <Upload size={14} />
                   Sync Meet Recordings Now
+                </button>
+              </div>
+            </div>
+          )}
+
+          {tab === "voice" && (
+            <div>
+              <div className="form-field">
+                <label>Upload Phone Voice Notes (.m4a, .mp3, .wav, .webm, .txt, .md)</label>
+                <input
+                  type="file"
+                  multiple
+                  accept=".m4a,.mp3,.wav,.webm,.ogg,.aac,.txt,.md,audio/*"
+                  disabled={busy}
+                  onChange={(e) => handleVoiceUpload(e.target.files)}
+                />
+                <div className="row-meta" style={{ marginTop: 6 }}>
+                  Audio is archived in <code>Attachments/</code> and auto-transcribed via Gemini Audio (when enabled) or optional local <code>faster-whisper</code>. Dictated <code>.txt</code>/<code>.md</code> files from iOS/Android Shortcuts are indexed immediately.
+                </div>
+              </div>
+
+              <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "20px 0" }} />
+
+              <div className="form-field">
+                <label>macOS Google Drive Voice Notes Folder Sync (<code>My Drive/ClarityVoice</code>)</label>
+                <div className="row-meta" style={{ marginBottom: 10 }}>
+                  {settings?.voice_drive_folder || settings?.detected_voice_folder || "Not auto-detected — create My Drive/ClarityVoice or set a custom path in Settings."}
+                </div>
+                <button className="btn btn-sm" disabled={busy} onClick={() => handleSync("voice")}>
+                  <Mic size={14} />
+                  Sync Voice Notes Folder Now
                 </button>
               </div>
             </div>
@@ -404,6 +458,15 @@ export function ImportSettingsModal({ open, onClose, onImported, onOpenNote }: P
                 />
               </div>
 
+              <div className="form-field">
+                <label>Google Drive Voice Notes Folder</label>
+                <input
+                  placeholder="~/Library/CloudStorage/GoogleDrive-.../My Drive/ClarityVoice"
+                  value={settings.voice_drive_folder}
+                  onChange={(e) => setSettings({ ...settings, voice_drive_folder: e.target.value })}
+                />
+              </div>
+
               <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => handleSaveSettings(false)}>
                 Save Settings
               </button>
@@ -441,10 +504,12 @@ export function ImportSettingsModal({ open, onClose, onImported, onOpenNote }: P
                           className="btn btn-sm btn-primary"
                           onClick={() => {
                             onClose();
-                            onOpenNote(item.note_id, "supernote");
+                            const targetTab: ReaderTab =
+                              lastImport.source.includes("voice") ? "voice" : "supernote";
+                            onOpenNote(item.note_id, targetTab);
                           }}
                         >
-                          Add recognized text
+                          {lastImport.source.includes("voice") ? "Add transcript" : "Add recognized text"}
                         </button>
                       ) : (
                         <button

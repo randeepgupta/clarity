@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS notes (
     gemini_content TEXT NOT NULL DEFAULT '',
     granola_content TEXT NOT NULL DEFAULT '',
     supernote_content TEXT NOT NULL DEFAULT '',
+    voice_content TEXT NOT NULL DEFAULT '',
     notes_content TEXT NOT NULL DEFAULT '',
     raw_markdown TEXT NOT NULL DEFAULT '',
     file_path TEXT NOT NULL,
@@ -131,6 +132,8 @@ class ClarityDB:
                 conn.execute("ALTER TABLE notes ADD COLUMN extra_frontmatter_json TEXT NOT NULL DEFAULT '{}'")
             if "custom_sections_json" not in cols:
                 conn.execute("ALTER TABLE notes ADD COLUMN custom_sections_json TEXT NOT NULL DEFAULT '[]'")
+            if "voice_content" not in cols:
+                conn.execute("ALTER TABLE notes ADD COLUMN voice_content TEXT NOT NULL DEFAULT ''")
             conn.commit()
 
     def sync_from_vault(self) -> int:
@@ -173,9 +176,9 @@ class ClarityDB:
                 id, title, date, category, status,
                 sources_json, tags_json, attendees_json, attachments_json, source_hashes_json,
                 extra_frontmatter_json, custom_sections_json,
-                clarity_summary, gemini_content, granola_content, supernote_content, notes_content,
+                clarity_summary, gemini_content, granola_content, supernote_content, voice_content, notes_content,
                 raw_markdown, file_path, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 title=excluded.title,
                 date=excluded.date,
@@ -192,6 +195,7 @@ class ClarityDB:
                 gemini_content=excluded.gemini_content,
                 granola_content=excluded.granola_content,
                 supernote_content=excluded.supernote_content,
+                voice_content=excluded.voice_content,
                 notes_content=excluded.notes_content,
                 raw_markdown=excluded.raw_markdown,
                 file_path=excluded.file_path,
@@ -214,6 +218,7 @@ class ClarityDB:
                 note.get("gemini_content") or "",
                 note.get("granola_content") or "",
                 note.get("supernote_content") or "",
+                note.get("voice_content") or "",
                 note.get("notes") or "",
                 note.get("raw_markdown") or "",
                 note["file_path"],
@@ -239,7 +244,7 @@ class ClarityDB:
                 note.get("gemini_content") or "",
                 note.get("granola_content") or "",
                 note.get("supernote_content") or "",
-                "\n\n".join(filter(None, [note.get("notes") or "", custom_text])),
+                "\n\n".join(filter(None, [note.get("voice_content") or "", note.get("notes") or "", custom_text])),
             ),
         )
 
@@ -467,6 +472,7 @@ class ClarityDB:
             "gemini_content": row["gemini_content"] or "",
             "granola_content": row["granola_content"] or "",
             "supernote_content": row["supernote_content"] or "",
+            "voice_content": row["voice_content"] or "",
             "notes": row["notes_content"] or "",
             "raw_markdown": row["raw_markdown"] or "",
             "file_path": row["file_path"],

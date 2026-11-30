@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import base64
 import json
+import mimetypes
 import re
+import tempfile
 from collections import Counter
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -174,11 +178,20 @@ def _offline_organize(
     seen_waiting: set[str] = set()
     seen_questions: set[str] = set()
 
+    # Expand single-paragraph voice transcripts into sentence units while keeping bullet/checkbox lines intact
+    candidate_lines: list[str] = []
     for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or line.startswith("---"):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith("---"):
             continue
-        clean_bullet = re.sub(r"^[-*•]\s*", "", line).strip()
+        if re.match(r"^[-*•]\s*", stripped):
+            candidate_lines.append(stripped)
+        else:
+            sentences = re.split(r"(?<=[.!?])\s+", stripped)
+            candidate_lines.extend(s.strip() for s in sentences if s.strip())
+
+    for line in candidate_lines:
+        clean_bullet = re.sub(r"^[-*•]\s*", "", line).strip().rstrip(".")
 
         # Waiting on Others detection
         wait_match = re.match(
@@ -696,6 +709,7 @@ def merge_two_notes(source_note: dict[str, Any], target_note: dict[str, Any]) ->
     merged["gemini_content"] = combine_section(target_note.get("gemini_content", ""), source_note.get("gemini_content", ""))
     merged["granola_content"] = combine_section(target_note.get("granola_content", ""), source_note.get("granola_content", ""))
     merged["supernote_content"] = combine_section(target_note.get("supernote_content", ""), source_note.get("supernote_content", ""))
+    merged["voice_content"] = combine_section(target_note.get("voice_content", ""), source_note.get("voice_content", ""))
     merged["notes"] = combine_section(target_note.get("notes", ""), source_note.get("notes", ""))
 
     # Deduplicate tasks, waiting_on, open_questions
@@ -739,3 +753,82 @@ def merge_two_notes(source_note: dict[str, Any], target_note: dict[str, Any]) ->
             }
     merged["open_questions"] = list(qs_by_key.values())
     return merged
+
+
+async def transcribe_audio(
+    data: bytes,
+    filename: str,
+    settings: dict[str, Any],
+) -> tuple[str | None, str]:
+    """Transcribe an audio voice note using Gemini Audio (when enabled) or optional local faster-whisper.
+    Returns (transcript_or_none, engine_name)."""
+    provider = settings.get("ai_provider", "offline")
+    api_key = str(settings.get("gemini_api_key") or "").strip()
+
+    # 1. Gemini API native audio transcription (when Gemini is enabled & key configured)
+    if provider == "gemini" and api_key:
+        mime, _ = mimetypes.guess_type(filename)
+        if not mime or not mime.startswith("audio/"):
+            ext = Path(filename).suffix.lower()
+            mime = {
+                ".m4a": "audio/mp4",
+                ".mp3": "audio/mpeg",
+                ".wav": "audio/wav",
+                ".webm": "audio/webm",
+                ".ogg": "audio/ogg",
+                ".aac": "audio/aac",
+            }.get(ext, "audio/mp4")
+        model = settings.get("gemini_model", "gemini-2.5-flash")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        payload = {
+            "contents": [
+                {
+                    "parts": [
+                        {
+                            "text": (
+                                "Transcribe this voice note accurately into clean text. "
+                                "Preserve any tasks, due dates, people's names, and questions clearly. "
+                                "Return only the transcript."
+                            )
+                        },
+                        {
+                            "inlineData": {
+                                "mimeType": mime,
+                                "data": base64.b64encode(data).decode("ascii"),
+                            }
+                        },
+                    ]
+                }
+            ],
+            "generationConfig": {"temperature": 0.1},
+        }
+        try:
+            async with httpx.AsyncClient(timeout=45.0) as client:
+                resp = await client.post(url, json=payload)
+                if resp.status_code == 200:
+                    cands = resp.json().get("candidates") or []
+                    if cands:
+                        parts = cands[0].get("content", {}).get("parts") or []
+                        txt = "".join(p.get("text", "") for p in parts).strip()
+                        if txt:
+                            return txt, "gemini"
+        except Exception:
+            pass
+
+    # 2. Optional local offline faster-whisper (if installed by the user)
+    try:
+        from faster_whisper import WhisperModel  # type: ignore
+
+        suffix = Path(filename).suffix or ".m4a"
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as tmp:
+            tmp.write(data)
+            tmp.flush()
+            model = WhisperModel("base", device="cpu", compute_type="int8")
+            segments, _ = model.transcribe(tmp.name)
+            txt = " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
+            if txt:
+                return txt, "faster-whisper"
+    except Exception:
+        pass
+
+    return None, "none"

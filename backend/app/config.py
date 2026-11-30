@@ -13,8 +13,8 @@ DEFAULT_VAULT_PATH = Path(
 
 
 def detect_gdrive_folders() -> dict[str, str]:
-    """Auto-detect macOS Google Drive Meet Recordings and Supernote folders."""
-    detected: dict[str, str] = {"gemini_folder": "", "supernote_folder": ""}
+    """Auto-detect macOS Google Drive Meet Recordings, Supernote, and Voice Notes folders."""
+    detected: dict[str, str] = {"gemini_folder": "", "supernote_folder": "", "voice_folder": ""}
     try:
         cloud_storage = Path.home() / "Library" / "CloudStorage"
         if not cloud_storage.exists():
@@ -32,6 +32,10 @@ def detect_gdrive_folders() -> dict[str, str]:
                 sn_dir = my_drive / sn_name
                 if sn_dir.exists() and not detected["supernote_folder"]:
                     detected["supernote_folder"] = str(sn_dir)
+            for v_name in ("ClarityVoice", "Voice Notes", "Clarity/Voice"):
+                v_dir = my_drive / v_name
+                if v_dir.exists() and not detected["voice_folder"]:
+                    detected["voice_folder"] = str(v_dir)
     except OSError:
         return detected
     return detected
@@ -65,8 +69,10 @@ class ClarityConfig:
             "ollama_model": os.environ.get("CLARITY_OLLAMA_MODEL", "llama3.2"),
             "gemini_drive_folder": detected["gemini_folder"],
             "supernote_drive_folder": detected["supernote_folder"],
+            "voice_drive_folder": detected["voice_folder"],
             "detected_gemini_folder": detected["gemini_folder"],
             "detected_supernote_folder": detected["supernote_folder"],
+            "detected_voice_folder": detected["voice_folder"],
         }
         if self.settings_path.exists():
             try:
@@ -77,6 +83,7 @@ class ClarityConfig:
         # Always expose latest auto-detected paths as hints
         defaults["detected_gemini_folder"] = detected["gemini_folder"]
         defaults["detected_supernote_folder"] = detected["supernote_folder"]
+        defaults["detected_voice_folder"] = detected["voice_folder"]
         return defaults
 
     def public_settings(self, settings: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -108,6 +115,7 @@ class ClarityConfig:
             "ollama_model",
             "gemini_drive_folder",
             "supernote_drive_folder",
+            "voice_drive_folder",
         ):
             if key in updates and updates[key] is not None:
                 current[key] = updates[key]
@@ -121,6 +129,7 @@ class ClarityConfig:
                 "ollama_model",
                 "gemini_drive_folder",
                 "supernote_drive_folder",
+                "voice_drive_folder",
             )
         }
         self.ensure_dirs()

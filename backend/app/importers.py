@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .ai_engine import organize_note_content
+from .ai_engine import organize_note_content, transcribe_audio
 from .database import ClarityDB
 from .markdown_store import MarkdownVaultStore, content_hash, make_item_id, today_iso
 
@@ -194,6 +194,7 @@ async def _create_note_from_source(
         "gemini_content": raw_content if source == "gemini" else "",
         "granola_content": raw_content if source == "granola" else "",
         "supernote_content": raw_content if source == "supernote" else "",
+        "voice_content": raw_content if source == "voice" else "",
         "notes": raw_content if source == "manual" else "",
         "tasks": tasks,
         "waiting_on": waiting,
@@ -502,6 +503,97 @@ async def import_gemini_file(
     }
 
 
+AUDIO_EXTS = {".m4a", ".mp3", ".wav", ".webm", ".ogg", ".aac"}
+
+
+async def import_voice_file(
+    *,
+    db: ClarityDB,
+    store: MarkdownVaultStore,
+    settings: dict[str, Any],
+    filename: str,
+    data: bytes,
+    source_key: str | None = None,
+) -> dict[str, Any]:
+    file_hash = hashlib.sha256(data).hexdigest()[:20]
+    h = f"voice:{source_key or file_hash}"
+    if db.has_imported_hash(h):
+        return {
+            "source": "voice",
+            "imported": 0,
+            "skipped_duplicates": 1,
+            "errors": [],
+            "note_ids": [],
+            "items": [],
+            "searchability_summary": "",
+        }
+
+    suffix = Path(filename).suffix.lower()
+    stem = Path(filename).stem.replace("_", " ").replace("-", " ").strip() or "Voice Note"
+    attachments: list[str] = []
+
+    if suffix in (".txt", ".md"):
+        content = data.decode("utf-8", errors="replace").strip()
+        searchable_level = "full_text"
+        search_detail = "Dictated voice transcript indexed in SQLite FTS5."
+    elif suffix in AUDIO_EXTS:
+        saved_att = store.save_attachment(filename, data)
+        attachments.append(saved_att)
+        transcript, engine = await transcribe_audio(data, filename, settings)
+        if transcript:
+            content = f"![[{saved_att}]]\n\n{transcript}"
+            searchable_level = "full_text"
+            search_detail = f"Audio archived & transcribed ({engine}) — full text indexed in SQLite FTS5."
+        else:
+            content = (
+                f"![[{saved_att}]]\n\n"
+                f"*Voice recording (`{filename}`) archived in `Attachments/`. "
+                f"Enable Gemini API, install local `faster-whisper`, or add a transcript in the Voice tab to make it searchable.*"
+            )
+            searchable_level = "metadata_only"
+            search_detail = "Audio archived as attachment — not transcribed yet. Add transcript or enable Gemini/Whisper."
+    else:
+        return {
+            "source": "voice",
+            "imported": 0,
+            "skipped_duplicates": 0,
+            "errors": [f"Unsupported voice note format: {suffix} (expected .m4a, .mp3, .wav, .webm, .txt, .md)"],
+            "note_ids": [],
+            "items": [],
+            "searchability_summary": "",
+        }
+
+    saved = await _create_note_from_source(
+        db=db,
+        store=store,
+        settings=settings,
+        source="voice",
+        raw_content=content,
+        title_hint=stem,
+        date_str=stem,
+        category_hint=None,
+        status="inbox",
+        dedup_hash=h,
+        attachments=attachments,
+    )
+    item = {
+        "note_id": saved["id"],
+        "title": saved["title"],
+        "filename": filename,
+        "searchable_level": searchable_level,
+        "detail": search_detail,
+    }
+    return {
+        "source": "voice",
+        "imported": 1,
+        "skipped_duplicates": 0,
+        "errors": [],
+        "note_ids": [saved["id"]],
+        "items": [item],
+        "searchability_summary": _summarize_searchability([item]),
+    }
+
+
 async def sync_folder(
     *,
     db: ClarityDB,
@@ -528,7 +620,12 @@ async def sync_folder(
             "note_ids": [],
         }
 
-    exts = {".note", ".pdf", ".png", ".jpg", ".jpeg", ".txt"} if kind == "supernote" else {".docx", ".md", ".txt"}
+    if kind == "supernote":
+        exts = {".note", ".pdf", ".png", ".jpg", ".jpeg", ".txt"}
+    elif kind == "voice":
+        exts = AUDIO_EXTS | {".txt", ".md"}
+    else:
+        exts = {".docx", ".md", ".txt"}
     imported = 0
     skipped = 0
     errors: list[str] = []
@@ -543,6 +640,10 @@ async def sync_folder(
             key = content_hash(f"{p.resolve()}:{len(data)}:{int(p.stat().st_mtime)}")
             if kind == "supernote":
                 res = await import_supernote_file(
+                    db=db, store=store, settings=settings, filename=p.name, data=data, source_key=key
+                )
+            elif kind == "voice":
+                res = await import_voice_file(
                     db=db, store=store, settings=settings, filename=p.name, data=data, source_key=key
                 )
             else:

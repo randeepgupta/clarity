@@ -112,6 +112,7 @@ export const api = {
       gemini_content?: string;
       granola_content?: string;
       supernote_content?: string;
+      voice_content?: string;
     }
   ): Promise<NoteDetail> {
     return req(`/api/notes/${encodeURIComponent(id)}`, {
@@ -214,12 +215,22 @@ export const api = {
     return req("/api/import/gemini", { method: "POST", body: fd });
   },
 
+  importVoice(files: FileList | File[]): Promise<ImportResult> {
+    const fd = new FormData();
+    Array.from(files).forEach((f) => fd.append("files", f));
+    return req("/api/import/voice", { method: "POST", body: fd });
+  },
+
   syncGemini(): Promise<ImportResult> {
     return req("/api/sync/gemini", { method: "POST" });
   },
 
   syncSupernote(): Promise<ImportResult> {
     return req("/api/sync/supernote", { method: "POST" });
+  },
+
+  syncVoice(): Promise<ImportResult> {
+    return req("/api/sync/voice", { method: "POST" });
   },
 
   reindexVault(): Promise<{ indexed_notes: number }> {

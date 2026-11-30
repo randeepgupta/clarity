@@ -5,7 +5,7 @@ import type { NoteDetail } from "../types";
 import { formatDateMDY } from "../utils/dateFormat";
 import { MarkdownView } from "./MarkdownView";
 
-export type ReaderTab = "clarity" | "gemini" | "granola" | "supernote" | "raw";
+export type ReaderTab = "clarity" | "gemini" | "granola" | "supernote" | "voice" | "raw";
 
 interface Props {
   noteId: string | null;
@@ -25,10 +25,12 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
   const [geminiDraft, setGeminiDraft] = useState("");
   const [granolaDraft, setGranolaDraft] = useState("");
   const [supernoteDraft, setSupernoteDraft] = useState("");
+  const [voiceDraft, setVoiceDraft] = useState("");
   const [editingClarity, setEditingClarity] = useState(false);
   const [editingGemini, setEditingGemini] = useState(false);
   const [editingGranola, setEditingGranola] = useState(false);
   const [editingSupernote, setEditingSupernote] = useState(false);
+  const [editingVoice, setEditingVoice] = useState(false);
   const [saving, setSaving] = useState(false);
   const [reorganizing, setReorganizing] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -44,6 +46,7 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
     setGeminiDraft(n.gemini_content || "");
     setGranolaDraft(n.granola_content || "");
     setSupernoteDraft(n.supernote_content || "");
+    setVoiceDraft(n.voice_content || "");
   }
 
   useEffect(() => {
@@ -53,6 +56,7 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
       setEditingGemini(false);
       setEditingGranola(false);
       setEditingSupernote(false);
+      setEditingVoice(false);
       return;
     }
     setLoading(true);
@@ -61,6 +65,7 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
     setEditingGemini(false);
     setEditingGranola(false);
     setEditingSupernote(initialTab === "supernote");
+    setEditingVoice(initialTab === "voice");
     api
       .getNote(noteId)
       .then((n) => syncDrafts(n))
@@ -111,7 +116,9 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
     }
   }
 
-  async function handleSaveSection(field: "gemini_content" | "granola_content" | "supernote_content") {
+  async function handleSaveSection(
+    field: "gemini_content" | "granola_content" | "supernote_content" | "voice_content"
+  ) {
     if (!note) return;
     setSaving(true);
     try {
@@ -120,12 +127,15 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
           ? geminiDraft
           : field === "granola_content"
             ? granolaDraft
-            : supernoteDraft;
+            : field === "supernote_content"
+              ? supernoteDraft
+              : voiceDraft;
       const updated = await api.updateNote(note.id, { [field]: value });
       syncDrafts(updated);
       if (field === "gemini_content") setEditingGemini(false);
       if (field === "granola_content") setEditingGranola(false);
       if (field === "supernote_content") setEditingSupernote(false);
+      if (field === "voice_content") setEditingVoice(false);
       onChanged();
     } finally {
       setSaving(false);
@@ -162,6 +172,9 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
 
   const imageAttachments = (note?.attachments || []).filter((a) =>
     /\.(png|jpe?g|webp|gif)$/i.test(a)
+  );
+  const audioAttachments = (note?.attachments || []).filter((a) =>
+    /\.(m4a|mp3|wav|webm|ogg|aac)$/i.test(a)
   );
 
   return (
@@ -231,6 +244,12 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
             onClick={() => setTab("supernote")}
           >
             Supernote {note?.supernote_content ? "•" : ""}
+          </button>
+          <button
+            className={`tab-btn ${tab === "voice" ? "active" : ""}`}
+            onClick={() => setTab("voice")}
+          >
+            Voice {note?.voice_content || audioAttachments.length > 0 ? "•" : ""}
           </button>
           <button
             className={`tab-btn ${tab === "raw" ? "active" : ""}`}
@@ -535,6 +554,87 @@ export function NoteReader({ noteId, initialTab = "clarity", onClose, onChanged 
               ) : (
                 <div className="empty-state">
                   No Supernote text attached yet. Click "Add Recognized Text" above to transcribe or paste OCR text.
+                </div>
+              )}
+            </div>
+          ) : tab === "voice" ? (
+            <div>
+              {audioAttachments.map((att) => (
+                <div
+                  key={att}
+                  style={{
+                    border: "1px solid var(--border)",
+                    borderRadius: 10,
+                    padding: "10px 14px",
+                    marginBottom: 14,
+                    background: "var(--bg-subtle)",
+                  }}
+                >
+                  <div className="row-meta" style={{ marginBottom: 6 }}>
+                    Recording: <code>{att}</code>
+                  </div>
+                  <audio
+                    controls
+                    preload="metadata"
+                    src={`/api/attachments/${encodeURIComponent(att)}`}
+                    style={{ width: "100%" }}
+                  />
+                </div>
+              ))}
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 10,
+                }}
+              >
+                <span className="row-meta">
+                  Voice transcript saved here is indexed immediately in SQLite FTS5.
+                </span>
+                {!editingVoice && (
+                  <button className="btn btn-sm" onClick={() => setEditingVoice(true)}>
+                    <Pencil size={13} />
+                    {note.voice_content ? "Edit Transcript" : "Add Transcript"}
+                  </button>
+                )}
+              </div>
+
+              {editingVoice ? (
+                <div>
+                  <textarea
+                    className="raw-editor"
+                    style={{ minHeight: 200 }}
+                    placeholder="Paste or edit the voice note transcript here, then save (and click Re-organize to extract tasks)..."
+                    value={voiceDraft}
+                    onChange={(e) => setVoiceDraft(e.target.value)}
+                  />
+                  <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                    <button
+                      className="btn btn-sm btn-primary"
+                      disabled={saving}
+                      onClick={() => handleSaveSection("voice_content")}
+                    >
+                      <Save size={13} />
+                      {saving ? "Saving & Indexing..." : "Save & Index Transcript"}
+                    </button>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => {
+                        setVoiceDraft(note.voice_content || "");
+                        setEditingVoice(false);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : note.voice_content ? (
+                <MarkdownView content={note.voice_content} />
+              ) : (
+                <div className="empty-state">
+                  No voice transcript attached yet. Sync from Google Drive (<code>My Drive/ClarityVoice</code>) or click "Add Transcript" above.
                 </div>
               )}
             </div>

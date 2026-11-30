@@ -35,6 +35,7 @@ SECTION_HEADERS = {
     "gemini_content": "Gemini Summary",
     "granola_content": "Granola Notes",
     "supernote_content": "Supernote",
+    "voice_content": "Voice Transcript",
     "notes": "Notes",
 }
 
@@ -130,6 +131,7 @@ def split_sections(body: str) -> tuple[dict[str, str], list[dict[str, str]]]:
         "gemini_content": "",
         "granola_content": "",
         "supernote_content": "",
+        "voice_content": "",
         "notes": "",
     }
     custom_sections: list[dict[str, str]] = []
@@ -329,6 +331,9 @@ def render_markdown(note: dict[str, Any]) -> str:
     if note.get("supernote_content"):
         parts.append(f"## Supernote\n{note['supernote_content'].strip()}")
 
+    if note.get("voice_content"):
+        parts.append(f"## Voice Transcript\n{note['voice_content'].strip()}")
+
     if note.get("notes"):
         parts.append(f"## Notes\n{note['notes'].strip()}")
 
@@ -393,6 +398,7 @@ def parse_markdown_file(path: Path) -> dict[str, Any]:
         "gemini_content": sections["gemini_content"],
         "granola_content": sections["granola_content"],
         "supernote_content": sections["supernote_content"],
+        "voice_content": sections["voice_content"],
         "notes": sections["notes"],
         "tasks": tasks,
         "waiting_on": waiting_on,
