@@ -32,9 +32,12 @@ Clarity is a local-first, radically minimalist macOS app that brings together Gr
    pulling prior notes, open tasks, & questions
 ```
 
-### A 60-Second Demo
+### Watch Clarity in Action
 
-> **Watch the 28-second walkthrough**: [docs/clarity-demo.mp4](docs/clarity-demo.mp4)
+- **Why Clarity? (23s Teaser)**: [docs/clarity-why.mp4](docs/clarity-why.mp4) — *Why scattered notes fail and what changes when every note becomes your next move.*
+- **How It Works (32s Walkthrough)**: [docs/clarity-demo.mp4](docs/clarity-demo.mp4) — *Guided tour of Import → 1-Click Merge → Due Now → Meeting Prep Brief → Ask Clarity.*
+
+### A 60-Second Demo
 
 Suppose you just finished **Q4 Search & Sync Architecture Sync** with notes in two places:
 1. **Import**: Paste your Granola notes into the Home omnibox (or click the paperclip to upload a Gemini `.docx` summary / sync your Google Drive `Meet Recordings` & `Supernote` folders).
