@@ -467,3 +467,10 @@ def test_delete_task_and_clear_due_date(tmp_path: Path) -> None:
     ).json()
     assert sync_res["imported"] == 1
     assert client.get("/api/settings").json()["gemini_drive_folder"] == str(meet_dir)
+
+
+def test_desktop_launcher_probe(monkeypatch) -> None:
+    import app.desktop as desktop
+
+    monkeypatch.setattr(desktop, "BASE_URL", "http://127.0.0.1:59999")
+    assert desktop.is_server_healthy(timeout=0.1) is False

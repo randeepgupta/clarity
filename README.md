@@ -91,31 +91,35 @@ attendees: [Devon, Maya, Randeep]
 
 **Prerequisites**: macOS · Python 3.10+ · Node.js 18+ & npm · Git
 
-### 1-Command Installer (Recommended)
+### 1-Command Native App Installer (Recommended — Zero Terminal)
 
-Clones Clarity to `~/Clarity`, installs dependencies, builds the UI, creates `~/ClarityVault/`, installs the `clarity` CLI, and adds `~/Applications/Clarity.app` for Spotlight:
+Clones Clarity to `~/Clarity`, builds the UI, creates `~/ClarityVault/`, registers a silent macOS **`launchd` login daemon** (auto-starts in the background on Mac login and syncs configured Drive folders every 5 minutes), and installs a native **`~/Applications/Clarity.app`** (`WKWebView` desktop window with custom icon — no Terminal window):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/randeepgupta/clarity/main/install.sh | bash
 ```
 
-Start Clarity from anywhere (or open **Clarity** from Spotlight):
+Open **Clarity** anytime from **Spotlight** (`⌘ Space` → `Clarity`), your Dock, or the `clarity` CLI:
 
 ```bash
 source ~/.zshrc   # first time only
-clarity --prod    # single-server mode at http://127.0.0.1:8765
+clarity           # opens the native macOS Clarity desktop window
+clarity web       # opens http://127.0.0.1:8765 in your browser
+clarity status    # check background daemon health & log path
+clarity restart   # restart the background daemon (also: stop | start | logs)
 ```
 
-### Clone & Run Locally
+### Clone & Run Locally (Development)
 
 ```bash
 git clone https://github.com/randeepgupta/clarity.git
 cd clarity
-./start.sh        # dev mode: FastAPI (127.0.0.1:8765) + Vite HMR (localhost:5173)
-./start.sh --prod # production mode: single FastAPI server (127.0.0.1:8765)
+./install.sh        # install native Clarity.app + launchd login daemon
+# — or run foreground dev/desktop modes directly —
+./start.sh          # dev mode: FastAPI --reload (8765) + Vite HMR (5173)
+./start.sh --desktop # open native macOS desktop window directly
+./start.sh --prod   # single-server browser mode (http://127.0.0.1:8765)
 ```
-
-Press `Ctrl+C` in Terminal to stop.
 
 ---
 

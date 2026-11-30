@@ -21,7 +21,7 @@ fi
 
 # shellcheck disable=SC1091
 source "$VENV_DIR/bin/activate"
-if ! python -c "import fastapi, uvicorn, yaml, httpx, pypdf" >/dev/null 2>&1; then
+if ! python -c "import fastapi, uvicorn, yaml, httpx, pypdf, webview" >/dev/null 2>&1; then
   echo "Installing backend dependencies..."
   pip install --quiet --upgrade pip
   pip install --quiet -r "$BACKEND_DIR/requirements.txt"
@@ -31,6 +31,16 @@ fi
 if [ ! -d "$FRONTEND_DIR/node_modules" ]; then
   echo "Installing frontend dependencies..."
   (cd "$FRONTEND_DIR" && npm install)
+fi
+
+if [ "$MODE" = "--desktop" ]; then
+  if [ ! -f "$FRONTEND_DIR/dist/index.html" ]; then
+    echo "Building frontend bundle..."
+    (cd "$FRONTEND_DIR" && npm run build)
+  fi
+  echo "Opening native Clarity desktop window..."
+  cd "$BACKEND_DIR"
+  PYTHONPATH="$BACKEND_DIR" exec python -m app.desktop
 fi
 
 cleanup() {
