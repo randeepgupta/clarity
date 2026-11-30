@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { Category, NoteSummary } from "../types";
 import { formatDateMDY } from "../utils/dateFormat";
+import { categoryPillClass, sourcePillClass } from "../utils/pillStyle";
 import { stripMarkdown } from "./MarkdownView";
 
 const CATEGORIES: Category[] = [
@@ -88,10 +89,10 @@ export function CatalogView({ refreshKey, onOpenNote }: Props) {
                 </div>
               )}
               <div className="row-meta">
-                <span className="pill">{n.category}</span>
+                <span className={categoryPillClass(n.category)}>{n.category}</span>
                 {n.status === "inbox" && <span className="pill pill-dark">Inbox</span>}
                 {n.sources.map((s) => (
-                  <span key={s} className="pill">
+                  <span key={s} className={sourcePillClass(s)}>
                     {s}
                   </span>
                 ))}

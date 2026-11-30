@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Moon, Sun } from "lucide-react";
 import { api } from "./api";
 import { CatalogView } from "./components/CatalogView";
 import { HomeView } from "./components/HomeView";
@@ -15,6 +16,15 @@ export function App() {
   const [importsOpen, setImportsOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [inboxCount, setInboxCount] = useState(0);
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    const saved = localStorage.getItem("clarity-theme");
+    return saved === "dark" ? "dark" : "light";
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("clarity-theme", theme);
+  }, [theme]);
 
   function openNote(id: string, tab: ReaderTab = "clarity") {
     setActiveNoteTab(tab);
@@ -64,6 +74,14 @@ export function App() {
             onClick={() => setView("catalog")}
           >
             Catalog
+          </button>
+          <button
+            className="theme-toggle"
+            onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+            title={theme === "light" ? "Switch to Dark Mode" : "Switch to Light Mode"}
+            aria-label="Toggle theme"
+          >
+            {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
           </button>
         </nav>
       </header>

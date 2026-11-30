@@ -3,6 +3,7 @@ import { CalendarClock, Check, GitMerge, Plus, X } from "lucide-react";
 import { api } from "../api";
 import type { NoteSummary, OutstandingData, TaskItem } from "../types";
 import { formatDateMDY } from "../utils/dateFormat";
+import { categoryPillClass, sourcePillClass } from "../utils/pillStyle";
 import { DateInputMDY } from "./DateInputMDY";
 import { stripMarkdown } from "./MarkdownView";
 
@@ -310,9 +311,9 @@ export function OutstandingView({ refreshKey, onOpenNote, onVaultChanged }: Prop
                       </span>
                       <div className="row-meta" style={{ marginTop: 3 }}>
                         <span>{formatDateMDY(item.date)}</span>
-                        <span className="pill">{item.category}</span>
+                        <span className={categoryPillClass(item.category)}>{item.category}</span>
                         {item.sources.map((s) => (
-                          <span key={s} className="pill">
+                          <span key={s} className={sourcePillClass(s)}>
                             {s}
                           </span>
                         ))}

@@ -17,18 +17,18 @@ export function TodayView({ refreshKey, onOpenNote, onVaultChanged }: Props) {
         className="page-container"
         style={{ paddingBottom: 0, display: "flex", justifyContent: "flex-end" }}
       >
-        <div className="filter-pills">
+        <div className="segmented-control">
           <button
-            className={`filter-pill ${subtab === "action" ? "active" : ""}`}
+            className={`segmented-btn ${subtab === "action" ? "active" : ""}`}
             onClick={() => setSubtab("action")}
           >
-            Action & Due Now
+            Action &amp; Due Now
           </button>
           <button
-            className={`filter-pill ${subtab === "digest" ? "active" : ""}`}
+            className={`segmented-btn ${subtab === "digest" ? "active" : ""}`}
             onClick={() => setSubtab("digest")}
           >
-            Weekly & Prep
+            Weekly &amp; Prep
           </button>
         </div>
       </div>

@@ -79,6 +79,7 @@ export function HomeView({
   return (
     <main className={`home-shell ${hasResult ? "has-result" : ""}`}>
       <h1 className="home-wordmark">Clarity</h1>
+      <p className="home-tagline">Local-first Markdown · Offline by default</p>
 
       <div className="omnibox-wrap">
         <div className="omnibox">

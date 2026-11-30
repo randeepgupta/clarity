@@ -4,8 +4,8 @@
 
 Clarity is a local-first, radically minimalist macOS app that brings together **Granola**, **Google Meet Gemini**, **Supernote**, and **Phone Voice Notes** into plain, Obsidian-compatible Markdown files in `~/ClarityVault/` — indexed locally with SQLite FTS5 and working **100% offline by default**.
 
-- **Why Clarity? (23s Teaser)**: [docs/clarity-why.mp4](docs/clarity-why.mp4)
-- **How It Works (32s Walkthrough)**: [docs/clarity-demo.mp4](docs/clarity-demo.mp4)
+- **Launch Trailer (35s)**: [docs/clarity-launch.mp4](docs/clarity-launch.mp4)
+- **Guided Walkthrough (32s)**: [docs/clarity-demo.mp4](docs/clarity-demo.mp4)
 
 ---
 
